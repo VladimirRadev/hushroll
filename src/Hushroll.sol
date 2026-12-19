@@ -12,8 +12,9 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 ///         - An employee can publish a verifiable yes/no "my salary >= X" proof for a lender,
 ///           without revealing the salary itself.
 contract Hushroll is ZamaMultiChainConfig {
-    /// @notice Upper bound so one payroll run always fits in a block.
-    uint256 public constant MAX_EMPLOYEES = 20;
+    /// @notice Upper bound so one payroll run stays well inside Zama's per-transaction HCU caps
+    ///         (20M total, 5M depth): measured 0.92M HCU and 0.24M depth per employee.
+    uint256 public constant MAX_EMPLOYEES = 12;
     /// @notice Minimum time between two income proofs of the same employee in the same company.
     ///         Each proof leaks one bit about the salary; the cooldown limits a binary search.
     uint256 public constant PROOF_COOLDOWN = 1 days;

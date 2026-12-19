@@ -2,6 +2,7 @@
 pragma solidity ^0.8.27;
 
 import {TestFhevm} from "@fhevm/forge/TestFhevm.sol";
+import {FhevmHCUMeter} from "@fhevm/forge/IFhevm.sol";
 import {ebool, euint64, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {Hushroll} from "../src/Hushroll.sol";
@@ -271,11 +272,17 @@ contract HushrollTest is TestFhevm {
             _add(address(uint160(0x1000 + i)), 1e6);
         }
         _fundAndApprove(uint64(n) * 1e6);
+        resetHCU();
         uint256 g = gasleft();
         _run();
         uint256 used = g - gasleft();
+        FhevmHCUMeter memory hcu = lastHCU();
         emit log_named_uint("gas for a full payroll run", used);
+        emit log_named_uint("HCU per tx", hcu.transaction);
+        emit log_named_uint("HCU depth", hcu.maxHandle);
         assertLt(used, 30_000_000);
+        assertLe(hcu.transaction, 20_000_000, "per-transaction HCU cap");
+        assertLe(hcu.maxHandle, 5_000_000, "HCU depth cap");
     }
 
     // ---------------------------------------------------------------- auditor
