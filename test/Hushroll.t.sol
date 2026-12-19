@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.27;
+
+import {TestFhevm} from "@fhevm/forge/TestFhevm.sol";
+import {ebool, euint64, externalEuint64} from "encrypted-types/EncryptedTypes.sol";
+import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
+import {Hushroll} from "../src/Hushroll.sol";
+import {MockConfidentialUSDC} from "./mocks/MockConfidentialUSDC.sol";
+
+interface IACL {
+    function isAllowed(bytes32 handle, address account) external view returns (bool);
+}
+
+contract HushrollTest is TestFhevm {
+    // ACL of the local fhevm stack (ZamaConfig, chain 31337)
+    IACL constant ACL = IACL(0x50157CFfD6bBFA2DECe204a89ec419c23ef5755D);
+
+    MockConfidentialUSDC cusdc;
+    Hushroll payroll;
+    Account employer;
+    Account alice;
+    Account bob;
+    Account auditor;
+    Account stranger;
+    uint256 companyId;
+
+    uint64 constant ALICE_SALARY = 4_200e6;
+    uint64 constant BOB_SALARY = 3_100e6;
+
+    function setUp() public override {
+        super.setUp();
+        cusdc = new MockConfidentialUSDC();
+        payroll = new Hushroll(IERC7984(address(cusdc)));
+        employer = makeAccount("employer");
+        alice = makeAccount("alice");
+        bob = makeAccount("bob");
+        auditor = makeAccount("auditor");
+        stranger = makeAccount("stranger");
+
+        vm.prank(employer.addr);
+        companyId = payroll.createCompany("Acme Labs", auditor.addr);
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    function _add(address employee, uint64 salary) internal {
+        (externalEuint64 h, bytes memory p) = encryptUint64(salary, address(payroll), employer.addr);
+        vm.prank(employer.addr);
+        payroll.addEmployee(companyId, employee, h, p);
+    }
+
+    function _fundAndApprove(uint64 amount) internal {
+        cusdc.mint(employer.addr, amount);
+        vm.prank(employer.addr);
+        cusdc.setOperator(address(payroll), uint48(block.timestamp + 30 days));
+    }
+
+    function _run() internal {
+        vm.prank(employer.addr);
+        payroll.runPayroll(companyId);
+    }
+
+    function _salary(address employee) internal view returns (euint64 s) {
+        (, s,,) = payroll.employment(companyId, employee);
+    }
+
+    function _paid(address employee) internal view returns (euint64 p) {
+        (,, p,) = payroll.employment(companyId, employee);
+    }
+
+    function _totals() internal view returns (euint64 total, euint64 lastRun) {
+        (,,,,, total, lastRun) = payroll.company(companyId);
+    }
+
+    function _allowed(euint64 h, address who) internal view returns (bool) {
+        return ACL.isAllowed(euint64.unwrap(h), who);
+    }
+
+    // ---------------------------------------------------------------- company
+
+    function test_createCompany_setsEmployerAndAuditor() public view {
+        (address emp, address aud, string memory name, uint64 runs,,,) = payroll.company(companyId);
+        assertEq(emp, employer.addr);
+        assertEq(aud, auditor.addr);
+        assertEq(name, "Acme Labs");
+        assertEq(runs, 0);
+        assertEq(payroll.companyCount(), 1);
+    }
+
+    function test_company_unknownReverts() public {
+        vm.expectRevert(Hushroll.UnknownCompany.selector);
+        payroll.company(99);
+    }
+
+    function test_constructor_rejectsZeroToken() public {
+        vm.expectRevert(Hushroll.ZeroAddress.selector);
+        new Hushroll(IERC7984(address(0)));
+    }
+
+    // ---------------------------------------------------------------- salaries
+
+    function test_addEmployee_salaryReadableByEmployerAndEmployeeOnly() public {
+        _add(alice.addr, ALICE_SALARY);
+        euint64 s = _salary(alice.addr);
+
+        assertEq(decrypt(s, address(payroll), employer.key), ALICE_SALARY);
+        assertEq(decrypt(s, address(payroll), alice.key), ALICE_SALARY);
+        assertFalse(_allowed(s, auditor.addr), "auditor must not see a salary");
+        assertFalse(_allowed(s, bob.addr), "colleague must not see a salary");
+        assertFalse(_allowed(s, stranger.addr));
+    }
+
+    function test_addEmployee_onlyEmployer() public {
+        (externalEuint64 h, bytes memory p) = encryptUint64(1, address(payroll), stranger.addr);
+        vm.prank(stranger.addr);
+        vm.expectRevert(Hushroll.NotEmployer.selector);
+        payroll.addEmployee(companyId, alice.addr, h, p);
+    }
+
+    function test_addEmployee_rejectsDuplicateAndZero() public {
+        _add(alice.addr, ALICE_SALARY);
+        (externalEuint64 h, bytes memory p) = encryptUint64(1, address(payroll), employer.addr);
+        vm.startPrank(employer.addr);
+        vm.expectRevert(Hushroll.AlreadyEmployed.selector);
+        payroll.addEmployee(companyId, alice.addr, h, p);
+        vm.expectRevert(Hushroll.ZeroAddress.selector);
+        payroll.addEmployee(companyId, address(0), h, p);
+        vm.stopPrank();
+    }
+
+    function test_addEmployee_capsStaff() public {
+        for (uint256 i; i < payroll.MAX_EMPLOYEES(); ++i) {
+            _add(address(uint160(0x1000 + i)), 1);
+        }
+        (externalEuint64 h, bytes memory p) = encryptUint64(1, address(payroll), employer.addr);
+        vm.prank(employer.addr);
+        vm.expectRevert(Hushroll.TooManyEmployees.selector);
+        payroll.addEmployee(companyId, alice.addr, h, p);
+    }
+
+    function test_addEmployee_rejectsProofFromAnotherUser() public {
+        // An input encrypted by someone else cannot be replayed by the employer.
+        (externalEuint64 h, bytes memory p) = encryptUint64(1, address(payroll), stranger.addr);
+        vm.prank(employer.addr);
+        vm.expectRevert();
+        payroll.addEmployee(companyId, alice.addr, h, p);
+    }
+
+    function test_updateSalary_replacesValue() public {
+        _add(alice.addr, ALICE_SALARY);
+        (externalEuint64 h, bytes memory p) = encryptUint64(5_000e6, address(payroll), employer.addr);
+        vm.prank(employer.addr);
+        payroll.updateSalary(companyId, alice.addr, h, p);
+        assertEq(decrypt(_salary(alice.addr), address(payroll), alice.key), 5_000e6);
+    }
+
+    function test_updateSalary_unknownEmployeeReverts() public {
+        (externalEuint64 h, bytes memory p) = encryptUint64(1, address(payroll), employer.addr);
+        vm.prank(employer.addr);
+        vm.expectRevert(Hushroll.NotEmployed.selector);
+        payroll.updateSalary(companyId, alice.addr, h, p);
+    }
+
+    function test_removeEmployee_swapsAndPops() public {
+        _add(alice.addr, ALICE_SALARY);
+        _add(bob.addr, BOB_SALARY);
+        _add(stranger.addr, 1);
+
+        vm.prank(employer.addr);
+        payroll.removeEmployee(companyId, alice.addr);
+
+        address[] memory staff = payroll.employees(companyId);
+        assertEq(staff.length, 2);
+        assertEq(staff[0], stranger.addr);
+        assertEq(staff[1], bob.addr);
+
+        // the moved entry still removes cleanly
+        vm.prank(employer.addr);
+        payroll.removeEmployee(companyId, stranger.addr);
+        staff = payroll.employees(companyId);
+        assertEq(staff.length, 1);
+        assertEq(staff[0], bob.addr);
+
+        vm.prank(employer.addr);
+        vm.expectRevert(Hushroll.NotEmployed.selector);
+        payroll.removeEmployee(companyId, alice.addr);
+    }
+
+    // ---------------------------------------------------------------- payroll
+
+    function test_runPayroll_paysEverySalaryAndTotals() public {
+        _add(alice.addr, ALICE_SALARY);
+        _add(bob.addr, BOB_SALARY);
+        _fundAndApprove(10_000e6);
+        _run();
+
+        assertEq(decrypt(cusdc.confidentialBalanceOf(alice.addr), address(cusdc), alice.key), ALICE_SALARY);
+        assertEq(decrypt(cusdc.confidentialBalanceOf(bob.addr), address(cusdc), bob.key), BOB_SALARY);
+        assertEq(
+            decrypt(cusdc.confidentialBalanceOf(employer.addr), address(cusdc), employer.key),
+            10_000e6 - ALICE_SALARY - BOB_SALARY
+        );
+        assertEq(decrypt(_paid(alice.addr), address(payroll), alice.key), ALICE_SALARY);
+
+        (euint64 total, euint64 lastRun) = _totals();
+        assertEq(decrypt(total, address(payroll), auditor.key), ALICE_SALARY + BOB_SALARY);
+        assertEq(decrypt(lastRun, address(payroll), employer.key), ALICE_SALARY + BOB_SALARY);
+        assertFalse(_allowed(total, alice.addr), "employee must not see company totals");
+
+        (,,, uint64 runs, uint64 lastRunAt,,) = payroll.company(companyId);
+        assertEq(runs, 1);
+        assertEq(lastRunAt, block.timestamp);
+    }
+
+    function test_runPayroll_accumulatesAcrossRuns() public {
+        _add(alice.addr, ALICE_SALARY);
+        _fundAndApprove(3 * ALICE_SALARY);
+        _run();
+        _run();
+        (euint64 total, euint64 lastRun) = _totals();
+        assertEq(decrypt(total, address(payroll), auditor.key), 2 * ALICE_SALARY);
+        assertEq(decrypt(lastRun, address(payroll), auditor.key), ALICE_SALARY);
+        assertEq(decrypt(_paid(alice.addr), address(payroll), alice.key), 2 * ALICE_SALARY);
+    }
+
+    function test_runPayroll_underfundedPaysZeroAndCountsTruth() public {
+        _add(alice.addr, ALICE_SALARY);
+        _add(bob.addr, BOB_SALARY);
+        _fundAndApprove(ALICE_SALARY); // enough for Alice only
+        _run();
+
+        assertEq(decrypt(_paid(alice.addr), address(payroll), alice.key), ALICE_SALARY);
+        assertEq(decrypt(_paid(bob.addr), address(payroll), bob.key), 0, "bob got nothing and sees it");
+        (euint64 total,) = _totals();
+        assertEq(decrypt(total, address(payroll), auditor.key), ALICE_SALARY, "totals count real transfers");
+    }
+
+    function test_runPayroll_withoutOperatorReverts() public {
+        _add(alice.addr, ALICE_SALARY);
+        cusdc.mint(employer.addr, ALICE_SALARY);
+        vm.prank(employer.addr);
+        vm.expectRevert();
+        payroll.runPayroll(companyId);
+    }
+
+    function test_runPayroll_onlyEmployerAndNeedsStaff() public {
+        vm.prank(employer.addr);
+        vm.expectRevert(Hushroll.NoEmployees.selector);
+        payroll.runPayroll(companyId);
+
+        _add(alice.addr, ALICE_SALARY);
+        vm.prank(stranger.addr);
+        vm.expectRevert(Hushroll.NotEmployer.selector);
+        payroll.runPayroll(companyId);
+    }
+
+    function test_runPayroll_skipsRemovedEmployee() public {
+        _add(alice.addr, ALICE_SALARY);
+        _add(bob.addr, BOB_SALARY);
+        vm.prank(employer.addr);
+        payroll.removeEmployee(companyId, bob.addr);
+        _fundAndApprove(10_000e6);
+        _run();
+        (euint64 total,) = _totals();
+        assertEq(decrypt(total, address(payroll), auditor.key), ALICE_SALARY);
+    }
+
+    function test_runPayroll_maxStaffFitsGas() public {
+        uint256 n = payroll.MAX_EMPLOYEES();
+        for (uint256 i; i < n; ++i) {
+            _add(address(uint160(0x1000 + i)), 1e6);
+        }
+        _fundAndApprove(uint64(n) * 1e6);
+        uint256 g = gasleft();
+        _run();
+        uint256 used = g - gasleft();
+        emit log_named_uint("gas for a full payroll run", used);
+        assertLt(used, 30_000_000);
+    }
+
+    // ---------------------------------------------------------------- auditor
+
+    function test_setAuditor_grantsExistingTotals() public {
+        _add(alice.addr, ALICE_SALARY);
+        _fundAndApprove(ALICE_SALARY);
+        _run();
+
+        vm.prank(employer.addr);
+        payroll.setAuditor(companyId, stranger.addr);
+        (euint64 total,) = _totals();
+        assertEq(decrypt(total, address(payroll), stranger.key), ALICE_SALARY);
+        assertFalse(_allowed(_salary(alice.addr), stranger.addr));
+    }
+
+    function test_setAuditor_onlyEmployer() public {
+        vm.prank(stranger.addr);
+        vm.expectRevert(Hushroll.NotEmployer.selector);
+        payroll.setAuditor(companyId, stranger.addr);
+    }
+
+    // ---------------------------------------------------------------- income proofs
+
+    function _prove(Account memory who, uint64 threshold) internal returns (uint256 id, bool clear, bytes memory sig) {
+        vm.prank(who.addr);
+        id = payroll.requestIncomeProof(companyId, threshold);
+        (clear, sig) = decryptPublicWithSignatures(payroll.incomeProof(id).encryptedResult);
+    }
+
+    function test_incomeProof_trueWhenSalaryMeetsThreshold() public {
+        _add(alice.addr, ALICE_SALARY);
+        (uint256 id, bool clear, bytes memory sig) = _prove(alice, 4_000e6);
+        assertTrue(clear);
+
+        payroll.verifyIncomeProof(id, abi.encode(clear), sig); // anyone may relay it
+        Hushroll.IncomeProof memory p = payroll.incomeProof(id);
+        assertEq(p.employee, alice.addr);
+        assertEq(p.companyId, companyId);
+        assertEq(p.threshold, 4_000e6);
+        assertTrue(p.meetsThreshold);
+        assertEq(p.verifiedAt, block.timestamp);
+    }
+
+    function test_incomeProof_falseWhenBelowAndEqualCounts() public {
+        _add(alice.addr, ALICE_SALARY);
+        (uint256 id, bool clear, bytes memory sig) = _prove(alice, ALICE_SALARY + 1);
+        assertFalse(clear);
+        payroll.verifyIncomeProof(id, abi.encode(clear), sig);
+        assertFalse(payroll.incomeProof(id).meetsThreshold);
+
+        vm.warp(block.timestamp + 1 days);
+        (id, clear,) = _prove(alice, ALICE_SALARY);
+        assertTrue(clear, "salary equal to threshold passes");
+    }
+
+    function test_incomeProof_neverRevealsSalary() public {
+        _add(alice.addr, ALICE_SALARY);
+        (uint256 id,,) = _prove(alice, 1);
+        assertFalse(_allowed(_salary(alice.addr), stranger.addr));
+        assertTrue(ACL.isAllowed(ebool.unwrap(payroll.incomeProof(id).encryptedResult), address(payroll)));
+    }
+
+    function test_incomeProof_rejectsForgedResult() public {
+        _add(alice.addr, ALICE_SALARY);
+        (uint256 id, bool clear, bytes memory sig) = _prove(alice, ALICE_SALARY + 1);
+        assertFalse(clear);
+        vm.expectRevert();
+        payroll.verifyIncomeProof(id, abi.encode(true), sig);
+    }
+
+    function test_incomeProof_verifyOnceAndKnownIdOnly() public {
+        _add(alice.addr, ALICE_SALARY);
+        (uint256 id, bool clear, bytes memory sig) = _prove(alice, 1);
+        payroll.verifyIncomeProof(id, abi.encode(clear), sig);
+        vm.expectRevert(Hushroll.AlreadyVerified.selector);
+        payroll.verifyIncomeProof(id, abi.encode(clear), sig);
+        vm.expectRevert(Hushroll.UnknownProof.selector);
+        payroll.verifyIncomeProof(id + 1, abi.encode(clear), sig);
+    }
+
+    function test_incomeProof_cooldownLimitsBinarySearch() public {
+        _add(alice.addr, ALICE_SALARY);
+        _prove(alice, 1);
+        vm.prank(alice.addr);
+        vm.expectRevert(abi.encodeWithSelector(Hushroll.ProofCooldown.selector, block.timestamp + 1 days));
+        payroll.requestIncomeProof(companyId, 2);
+
+        vm.warp(block.timestamp + 1 days);
+        _prove(alice, 2);
+    }
+
+    function test_incomeProof_onlyActiveEmployee() public {
+        vm.prank(stranger.addr);
+        vm.expectRevert(Hushroll.NotEmployed.selector);
+        payroll.requestIncomeProof(companyId, 1);
+
+        _add(alice.addr, ALICE_SALARY);
+        vm.prank(employer.addr);
+        payroll.removeEmployee(companyId, alice.addr);
+        vm.prank(alice.addr);
+        vm.expectRevert(Hushroll.NotEmployed.selector);
+        payroll.requestIncomeProof(companyId, 1);
+    }
+}
