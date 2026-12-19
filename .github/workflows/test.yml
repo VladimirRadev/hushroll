@@ -11,5 +11,6 @@ jobs:
         with:
           version: v1.5.1
       - run: forge soldeer install
-      - run: forge build --sizes
+      # size limit applies to our contracts only; the fhevm-forge test VM is 458 KB by design
+      - run: forge build --sizes --skip test --skip script
       - run: forge test -vv
