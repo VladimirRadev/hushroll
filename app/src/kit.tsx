@@ -113,7 +113,8 @@ export function useKit() {
 export function errText(e: unknown): string {
   const any = e as any;
   const m = any?.shortMessage ?? any?.cause?.shortMessage ?? any?.message ?? String(e);
-  return String(m).split("\n")[0].slice(0, 160);
+  const name = any?.cause?.data?.errorName ?? any?.data?.errorName; // custom error, e.g. NotPaidYet
+  return `${String(m).split("\n")[0]}${name ? ` (${name})` : ""}`.slice(0, 160);
 }
 
 // Remembers which company ids this browser has used, per network.

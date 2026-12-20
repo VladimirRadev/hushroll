@@ -1,4 +1,4 @@
-// Measures runPayroll gas on the live chain (node's eth_estimateGas) for 1..MAX staff.
+// Measures runPayroll gas on the live chain (node's eth_estimateGas) for 2..MAX staff.
 // usage: NET=sepolia EMPLOYER_KEY_FILE=... node --experimental-strip-types scripts/gas-curve.ts
 import { readFileSync } from "node:fs";
 import { createPublicClient, createWalletClient, http, parseEventLogs, type Hex } from "viem";
@@ -24,7 +24,7 @@ const send = async (functionName: string, args: unknown[]) => {
 };
 const created = await send("createCompany", ["Gas curve", "0x0000000000000000000000000000000000000000"]);
 const id = (parseEventLogs({ abi: hushrollAbi as any, logs: created.logs, eventName: "CompanyCreated" }) as any[])[0].args.companyId;
-for (let n = 1; n <= max; n++) {
+for (let n = 2; n <= max; n++) { // a run needs MIN_EMPLOYEES = 2
   const who = privateKeyToAccount(generatePrivateKey()).address;
   const { encryptedValues, inputProof } = await sdk.encrypt({ values: [{ value: 1000n * 10n ** 6n, type: "euint64" }], contractAddress: net.hushroll, userAddress: account.address } as never);
   const r = await send("addEmployee", [id, who, encryptedValues[0], inputProof]);

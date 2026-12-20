@@ -49,7 +49,7 @@ export function Verify({ initialId }: { initialId?: string }) {
 function ProofCard({ id }: { id: bigint }) {
   const kit = useKit();
   const [proof, setProof] = useState<Proof | null>(null);
-  const [company, setCompany] = useState("");
+  const [company, setCompany] = useState<{ name: string; employer: Hex; payRuns: bigint; employed: boolean } | null>(null);
   const [peek, setPeek] = useState<boolean | null>(null);
   const [error, setError] = useState("");
 
@@ -58,7 +58,9 @@ function ProofCard({ id }: { id: bigint }) {
       const p = (await kit.call("incomeProof", [id])) as Proof;
       if (/^0x0+$/.test(p.employee)) return setError(`There is no proof #${id}.`);
       setProof(p);
-      setCompany((await kit.call("company", [p.companyId]))[2]);
+      const [employer, , name, payRuns] = await kit.call("company", [p.companyId]);
+      const [employed] = await kit.call("employment", [p.companyId, p.employee]);
+      setCompany({ name, employer, payRuns, employed });
     } catch (e) {
       setError(errText(e));
     }
@@ -85,11 +87,19 @@ function ProofCard({ id }: { id: bigint }) {
         </dd>
         <dt>Employer</dt>
         <dd>
-          "{company}" (company #{proof.companyId.toString()})
+          "{company?.name}" (company #{proof.companyId.toString()}) ·{" "}
+          {company ? (
+            <Explorer net={kit.net} addr={company.employer}>
+              {short(company.employer)}
+            </Explorer>
+          ) : null}{" "}
+          · {company?.payRuns.toString()} payroll runs
         </dd>
+        <dt>Employed now</dt>
+        <dd>{company ? (company.employed ? "yes" : "no, removed since the proof") : "…"}</dd>
         <dt>Claim</dt>
         <dd>
-          Monthly salary is at least <b>{fmt(proof.threshold)} cUSDC</b>
+          Last payroll payment was at least <b>{fmt(proof.threshold)} cUSDC</b>
         </dd>
         <dt>Asked</dt>
         <dd>{new Date(Number(proof.requestedAt) * 1000).toLocaleString()}</dd>
@@ -109,8 +119,9 @@ function ProofCard({ id }: { id: bigint }) {
         </dd>
       </dl>
       <p className="muted">
-        The salary itself is never revealed: only the encrypted yes/no bit was marked publicly decryptable. Verifying checks the
-        threshold signatures of Zama's KMS nodes on-chain, so the result cannot be forged by the employee, the employer or this website.
+        The amount itself is never revealed: only the encrypted yes/no bit was marked publicly decryptable. The bit compares a
+        payment the token really transferred, not a typed salary. Verifying checks the threshold signatures of Zama's KMS nodes
+        on-chain, so nobody can forge the answer. Still judge the employer: anyone with the money can pay a wallet of their own.
       </p>
       {!verified ? (
         <div className="row">

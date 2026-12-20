@@ -25,6 +25,19 @@
   },
   {
     "type": "function",
+    "name": "MIN_EMPLOYEES",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "PROOF_COOLDOWN",
     "inputs": [],
     "outputs": [
@@ -646,12 +659,17 @@
   },
   {
     "type": "error",
-    "name": "InvalidKMSSignatures",
+    "name": "EmployerIsEmployee",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "NoEmployees",
+    "name": "EmptyInputProof",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "InvalidKMSSignatures",
     "inputs": []
   },
   {
@@ -662,6 +680,11 @@
   {
     "type": "error",
     "name": "NotEmployer",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotPaidYet",
     "inputs": []
   },
   {
@@ -690,6 +713,11 @@
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "TooFewEmployees",
+    "inputs": []
   },
   {
     "type": "error",

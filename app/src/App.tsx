@@ -105,7 +105,7 @@ function Hero() {
       <p>
         Hushroll pays a team in confidential USDC on Zama's FHE coprocessor. Salaries are encrypted before they leave the employer's
         browser and stay encrypted on-chain. The employee sees their own pay, the auditor sees company totals, and a lender can verify{" "}
-        <em>"earns at least X"</em> without ever learning the salary.
+        <em>"was paid at least X"</em> without ever learning the amount.
       </p>
     </section>
   );

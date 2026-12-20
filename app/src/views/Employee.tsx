@@ -78,8 +78,8 @@ function MyJob({ id }: { id: bigint }) {
       <section className="card">
         <h3>Prove your income, keep your salary private</h3>
         <p className="muted">
-          A landlord or lender asks: "do you earn at least X a month?" Hushroll compares your encrypted salary with X inside FHE and
-          publishes only the yes/no answer. Anyone can then verify that answer against the Zama KMS signatures on-chain. One proof per
+          A landlord or lender asks: "do you earn at least X a month?" Hushroll compares your last payment, the amount the token
+          really transferred, with X inside FHE and publishes only the yes/no answer. A salary that was never paid proves nothing. Anyone can then verify that answer against the Zama KMS signatures on-chain. One proof per
           day, so nobody can narrow down your salary by asking many thresholds.
         </p>
         <div className="form inline">
@@ -91,7 +91,7 @@ function MyJob({ id }: { id: bigint }) {
             label="Create income proof"
             disabled={!Number(threshold) || cooling}
             run={async () => {
-              const r = await kit.sendHushroll(`Request proof "salary ≥ ${threshold}"`, "requestIncomeProof", [id, toUnits(threshold)]);
+              const r = await kit.sendHushroll(`Request proof "last payment ≥ ${threshold}"`, "requestIncomeProof", [id, toUnits(threshold)]);
               setProofId(kit.eventArg(r, "IncomeProofRequested", "proofId").toString());
               await load();
             }}
