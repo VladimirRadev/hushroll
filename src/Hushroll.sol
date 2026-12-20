@@ -8,14 +8,20 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 /// @title Hushroll: confidential payroll on an ERC-7984 token
 /// @notice Salaries, payments and payroll totals stay encrypted on-chain.
 ///         - Each salary is readable only by its employer and its employee.
-///         - The auditor reads company totals, never a single salary.
-///         - An employee can publish a verifiable yes/no "my salary >= X" proof for a lender,
-///           without revealing the salary itself.
+///         - The auditor reads company totals, never a single salary: a run needs at least
+///           MIN_EMPLOYEES people. The change between two run totals still shows the pay of whoever
+///           joined, left or got a raise in between; the staff events that cause it are public.
+///         - An employee can publish a verifiable yes/no "my last payment >= X" proof for a lender,
+///           without revealing the amount. It counts tokens the payroll really transferred, not
+///           the salary the employer typed. The proof is a snapshot at `requestedAt`: a lender
+///           also checks `employment(...).active` and who the employer is.
 contract Hushroll is ZamaMultiChainConfig {
     /// @notice Upper bound so one payroll run fits a single transaction. Measured on Sepolia:
     ///         1.45M gas per employee (10 staff = 15.5M, under the 16.78M EIP-7825 tx cap) and
     ///         0.92M HCU / 0.24M HCU depth per employee (Zama caps 20M / 5M per tx).
     uint256 public constant MAX_EMPLOYEES = 10;
+    /// @notice A run total of one person would be that person's pay, readable by the auditor.
+    uint256 public constant MIN_EMPLOYEES = 2;
     /// @notice Minimum time between two income proofs of the same employee in the same company.
     ///         Each proof leaks one bit about the salary; the cooldown limits a binary search.
     uint256 public constant PROOF_COOLDOWN = 1 days;
@@ -36,6 +42,7 @@ contract Hushroll is ZamaMultiChainConfig {
         uint64 lastProofAt;
         euint64 salary; // employer + employee
         euint64 paidTotal; // what this employee actually received (employer + employee)
+        euint64 lastPaid; // what the latest run really transferred; backs the income proof
     }
 
     struct IncomeProof {
@@ -75,7 +82,10 @@ contract Hushroll is ZamaMultiChainConfig {
     error AlreadyEmployed();
     error NotEmployed();
     error TooManyEmployees();
-    error NoEmployees();
+    error TooFewEmployees();
+    error EmployerIsEmployee();
+    error EmptyInputProof();
+    error NotPaidYet();
     error ProofCooldown(uint256 availableAt);
     error UnknownProof();
     error AlreadyVerified();
@@ -121,6 +131,7 @@ contract Hushroll is ZamaMultiChainConfig {
         onlyEmployer(companyId)
     {
         if (employee == address(0)) revert ZeroAddress();
+        if (employee == msg.sender) revert EmployerIsEmployee();
         Employee storage e = _employees[companyId][employee];
         if (e.active) revert AlreadyEmployed();
         address[] storage staff = _staff[companyId];
@@ -129,7 +140,8 @@ contract Hushroll is ZamaMultiChainConfig {
         e.active = true;
         e.index = uint32(staff.length);
         staff.push(employee);
-        _setSalary(e, employee, FHE.fromExternal(salary, inputProof));
+        e.lastPaid = euint64.wrap(0); // a re-hired employee proves only new payments
+        _setSalary(e, employee, _input(salary, inputProof));
         emit EmployeeAdded(companyId, employee);
     }
 
@@ -140,7 +152,7 @@ contract Hushroll is ZamaMultiChainConfig {
     {
         Employee storage e = _employees[companyId][employee];
         if (!e.active) revert NotEmployed();
-        _setSalary(e, employee, FHE.fromExternal(salary, inputProof));
+        _setSalary(e, employee, _input(salary, inputProof));
         emit SalaryUpdated(companyId, employee);
     }
 
@@ -164,7 +176,7 @@ contract Hushroll is ZamaMultiChainConfig {
     function runPayroll(uint256 companyId) external onlyEmployer(companyId) {
         address[] storage staff = _staff[companyId];
         uint256 n = staff.length;
-        if (n == 0) revert NoEmployees();
+        if (n < MIN_EMPLOYEES) revert TooFewEmployees();
         Company storage c = _companies[companyId];
         address employer = c.employer;
 
@@ -174,6 +186,8 @@ contract Hushroll is ZamaMultiChainConfig {
             Employee storage e = _employees[companyId][employee];
             FHE.allowTransient(e.salary, address(token));
             euint64 sent = token.confidentialTransferFrom(employer, employee, e.salary);
+            e.lastPaid = sent; // the token already lets the employer and the employee read it
+            FHE.allowThis(sent);
 
             e.paidTotal = FHE.add(e.paidTotal, sent);
             FHE.allowThis(e.paidTotal);
@@ -193,17 +207,18 @@ contract Hushroll is ZamaMultiChainConfig {
 
     // ------------------------------------------------------------------ employee
 
-    /// @notice Starts a proof that the caller's salary is at least `threshold`.
-    ///         Only the encrypted yes/no result becomes public, never the salary.
+    /// @notice Starts a proof that the caller's last payment from this company is at least `threshold`.
+    ///         Only the encrypted yes/no result becomes public, never the amount.
     ///         Anyone may then fetch the decryption from the Zama relayer and call `verifyIncomeProof`.
     function requestIncomeProof(uint256 companyId, uint64 threshold) external returns (uint256 proofId) {
         Employee storage e = _employees[companyId][msg.sender];
         if (!e.active) revert NotEmployed();
+        if (!FHE.isInitialized(e.lastPaid)) revert NotPaidYet();
         uint256 availableAt = e.lastProofAt == 0 ? 0 : uint256(e.lastProofAt) + PROOF_COOLDOWN;
         if (block.timestamp < availableAt) revert ProofCooldown(availableAt);
         e.lastProofAt = uint64(block.timestamp);
 
-        ebool meets = FHE.ge(e.salary, threshold);
+        ebool meets = FHE.ge(e.lastPaid, threshold);
         FHE.allowThis(meets);
         FHE.makePubliclyDecryptable(meets);
 
@@ -275,6 +290,12 @@ contract Hushroll is ZamaMultiChainConfig {
     }
 
     // ------------------------------------------------------------------ internal
+
+    /// @dev An empty proof would let the employer import any handle it may read (e.g. a run total).
+    function _input(externalEuint64 salary, bytes calldata inputProof) private returns (euint64) {
+        if (inputProof.length == 0) revert EmptyInputProof();
+        return FHE.fromExternal(salary, inputProof);
+    }
 
     function _setSalary(Employee storage e, address employee, euint64 salary) private {
         e.salary = salary;

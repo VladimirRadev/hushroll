@@ -215,12 +215,13 @@ contract HushrollTest is TestFhevm {
 
     function test_runPayroll_accumulatesAcrossRuns() public {
         _add(alice.addr, ALICE_SALARY);
-        _fundAndApprove(3 * ALICE_SALARY);
+        _add(bob.addr, BOB_SALARY);
+        _fundAndApprove(3 * (ALICE_SALARY + BOB_SALARY));
         _run();
         _run();
         (euint64 total, euint64 lastRun) = _totals();
-        assertEq(decrypt(total, address(payroll), auditor.key), 2 * ALICE_SALARY);
-        assertEq(decrypt(lastRun, address(payroll), auditor.key), ALICE_SALARY);
+        assertEq(decrypt(total, address(payroll), auditor.key), 2 * (ALICE_SALARY + BOB_SALARY));
+        assertEq(decrypt(lastRun, address(payroll), auditor.key), ALICE_SALARY + BOB_SALARY);
         assertEq(decrypt(_paid(alice.addr), address(payroll), alice.key), 2 * ALICE_SALARY);
     }
 
@@ -238,18 +239,25 @@ contract HushrollTest is TestFhevm {
 
     function test_runPayroll_withoutOperatorReverts() public {
         _add(alice.addr, ALICE_SALARY);
+        _add(bob.addr, BOB_SALARY);
         cusdc.mint(employer.addr, ALICE_SALARY);
         vm.prank(employer.addr);
         vm.expectRevert();
         payroll.runPayroll(companyId);
     }
 
-    function test_runPayroll_onlyEmployerAndNeedsStaff() public {
+    function test_runPayroll_onlyEmployerAndNeedsTwoStaff() public {
         vm.prank(employer.addr);
-        vm.expectRevert(Hushroll.NoEmployees.selector);
+        vm.expectRevert(Hushroll.TooFewEmployees.selector);
         payroll.runPayroll(companyId);
 
+        // one person's run total would be that person's salary, readable by the auditor
         _add(alice.addr, ALICE_SALARY);
+        vm.prank(employer.addr);
+        vm.expectRevert(Hushroll.TooFewEmployees.selector);
+        payroll.runPayroll(companyId);
+
+        _add(bob.addr, BOB_SALARY);
         vm.prank(stranger.addr);
         vm.expectRevert(Hushroll.NotEmployer.selector);
         payroll.runPayroll(companyId);
@@ -258,12 +266,13 @@ contract HushrollTest is TestFhevm {
     function test_runPayroll_skipsRemovedEmployee() public {
         _add(alice.addr, ALICE_SALARY);
         _add(bob.addr, BOB_SALARY);
+        _add(stranger.addr, 1e6);
         vm.prank(employer.addr);
         payroll.removeEmployee(companyId, bob.addr);
         _fundAndApprove(10_000e6);
         _run();
         (euint64 total,) = _totals();
-        assertEq(decrypt(total, address(payroll), auditor.key), ALICE_SALARY);
+        assertEq(decrypt(total, address(payroll), auditor.key), ALICE_SALARY + 1e6);
     }
 
     function test_runPayroll_maxStaffFitsGas() public {
@@ -289,13 +298,14 @@ contract HushrollTest is TestFhevm {
 
     function test_setAuditor_grantsExistingTotals() public {
         _add(alice.addr, ALICE_SALARY);
-        _fundAndApprove(ALICE_SALARY);
+        _add(bob.addr, BOB_SALARY);
+        _fundAndApprove(ALICE_SALARY + BOB_SALARY);
         _run();
 
         vm.prank(employer.addr);
         payroll.setAuditor(companyId, stranger.addr);
         (euint64 total,) = _totals();
-        assertEq(decrypt(total, address(payroll), stranger.key), ALICE_SALARY);
+        assertEq(decrypt(total, address(payroll), stranger.key), ALICE_SALARY + BOB_SALARY);
         assertFalse(_allowed(_salary(alice.addr), stranger.addr));
     }
 
@@ -307,6 +317,14 @@ contract HushrollTest is TestFhevm {
 
     // ---------------------------------------------------------------- income proofs
 
+    /// Alice and Bob are added and paid once in full.
+    function _payStaff() internal {
+        _add(alice.addr, ALICE_SALARY);
+        _add(bob.addr, BOB_SALARY);
+        _fundAndApprove(ALICE_SALARY + BOB_SALARY);
+        _run();
+    }
+
     function _prove(Account memory who, uint64 threshold) internal returns (uint256 id, bool clear, bytes memory sig) {
         vm.prank(who.addr);
         id = payroll.requestIncomeProof(companyId, threshold);
@@ -314,7 +332,7 @@ contract HushrollTest is TestFhevm {
     }
 
     function test_incomeProof_trueWhenSalaryMeetsThreshold() public {
-        _add(alice.addr, ALICE_SALARY);
+        _payStaff();
         (uint256 id, bool clear, bytes memory sig) = _prove(alice, 4_000e6);
         assertTrue(clear);
 
@@ -328,7 +346,7 @@ contract HushrollTest is TestFhevm {
     }
 
     function test_incomeProof_falseWhenBelowAndEqualCounts() public {
-        _add(alice.addr, ALICE_SALARY);
+        _payStaff();
         (uint256 id, bool clear, bytes memory sig) = _prove(alice, ALICE_SALARY + 1);
         assertFalse(clear);
         payroll.verifyIncomeProof(id, abi.encode(clear), sig);
@@ -336,18 +354,18 @@ contract HushrollTest is TestFhevm {
 
         vm.warp(block.timestamp + 1 days);
         (id, clear,) = _prove(alice, ALICE_SALARY);
-        assertTrue(clear, "salary equal to threshold passes");
+        assertTrue(clear, "payment equal to threshold passes");
     }
 
     function test_incomeProof_neverRevealsSalary() public {
-        _add(alice.addr, ALICE_SALARY);
+        _payStaff();
         (uint256 id,,) = _prove(alice, 1);
         assertFalse(_allowed(_salary(alice.addr), stranger.addr));
         assertTrue(ACL.isAllowed(ebool.unwrap(payroll.incomeProof(id).encryptedResult), address(payroll)));
     }
 
     function test_incomeProof_rejectsForgedResult() public {
-        _add(alice.addr, ALICE_SALARY);
+        _payStaff();
         (uint256 id, bool clear, bytes memory sig) = _prove(alice, ALICE_SALARY + 1);
         assertFalse(clear);
         vm.expectRevert();
@@ -355,7 +373,7 @@ contract HushrollTest is TestFhevm {
     }
 
     function test_incomeProof_verifyOnceAndKnownIdOnly() public {
-        _add(alice.addr, ALICE_SALARY);
+        _payStaff();
         (uint256 id, bool clear, bytes memory sig) = _prove(alice, 1);
         payroll.verifyIncomeProof(id, abi.encode(clear), sig);
         vm.expectRevert(Hushroll.AlreadyVerified.selector);
@@ -365,7 +383,7 @@ contract HushrollTest is TestFhevm {
     }
 
     function test_incomeProof_cooldownLimitsBinarySearch() public {
-        _add(alice.addr, ALICE_SALARY);
+        _payStaff();
         _prove(alice, 1);
         vm.prank(alice.addr);
         vm.expectRevert(abi.encodeWithSelector(Hushroll.ProofCooldown.selector, block.timestamp + 1 days));
@@ -380,11 +398,71 @@ contract HushrollTest is TestFhevm {
         vm.expectRevert(Hushroll.NotEmployed.selector);
         payroll.requestIncomeProof(companyId, 1);
 
-        _add(alice.addr, ALICE_SALARY);
+        _payStaff();
         vm.prank(employer.addr);
         payroll.removeEmployee(companyId, alice.addr);
         vm.prank(alice.addr);
         vm.expectRevert(Hushroll.NotEmployed.selector);
         payroll.requestIncomeProof(companyId, 1);
+    }
+
+    // ---------------------------------------------------------------- audit regressions
+
+    function test_incomeProof_needsAPaidRun() public {
+        _add(alice.addr, ALICE_SALARY);
+        _add(bob.addr, BOB_SALARY);
+        vm.prank(alice.addr);
+        vm.expectRevert(Hushroll.NotPaidYet.selector);
+        payroll.requestIncomeProof(companyId, 1);
+    }
+
+    function test_incomeProof_countsPaymentNotTypedSalary() public {
+        _add(alice.addr, ALICE_SALARY);
+        _add(bob.addr, BOB_SALARY);
+        _fundAndApprove(ALICE_SALARY); // Bob is paid 0
+        _run();
+        (, bool clear,) = _prove(bob, 1);
+        assertFalse(clear, "an unpaid salary proves nothing");
+        (, clear,) = _prove(alice, ALICE_SALARY);
+        assertTrue(clear);
+    }
+
+    function test_incomeProof_raiseWithoutPaymentDoesNotCount() public {
+        _payStaff();
+        (externalEuint64 h, bytes memory p) = encryptUint64(9_000e6, address(payroll), employer.addr);
+        vm.prank(employer.addr);
+        payroll.updateSalary(companyId, alice.addr, h, p);
+        (, bool clear,) = _prove(alice, 9_000e6);
+        assertFalse(clear, "a typed raise is not income until it is paid");
+    }
+
+    function test_incomeProof_rehiredEmployeeStartsUnpaid() public {
+        _payStaff();
+        vm.prank(employer.addr);
+        payroll.removeEmployee(companyId, alice.addr);
+        _add(alice.addr, ALICE_SALARY);
+        vm.prank(alice.addr);
+        vm.expectRevert(Hushroll.NotPaidYet.selector);
+        payroll.requestIncomeProof(companyId, 1);
+    }
+
+    function test_addEmployee_rejectsEmployerAsEmployee() public {
+        (externalEuint64 h, bytes memory p) = encryptUint64(1, address(payroll), employer.addr);
+        vm.prank(employer.addr);
+        vm.expectRevert(Hushroll.EmployerIsEmployee.selector);
+        payroll.addEmployee(companyId, employer.addr, h, p);
+    }
+
+    function test_addEmployee_rejectsEmptyInputProof() public {
+        _payStaff();
+        // the employer may read the run total, but must not re-import it as a salary
+        (, euint64 lastRun) = _totals();
+        externalEuint64 h = externalEuint64.wrap(euint64.unwrap(lastRun));
+        vm.startPrank(employer.addr);
+        vm.expectRevert(Hushroll.EmptyInputProof.selector);
+        payroll.addEmployee(companyId, stranger.addr, h, "");
+        vm.expectRevert(Hushroll.EmptyInputProof.selector);
+        payroll.updateSalary(companyId, alice.addr, h, "");
+        vm.stopPrank();
     }
 }
