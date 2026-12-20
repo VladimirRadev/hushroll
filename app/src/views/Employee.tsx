@@ -37,7 +37,7 @@ function MyJob({ id }: { id: bigint }) {
   if (!job.active)
     return (
       <div className="card notice">
-        Your address is not on the payroll of "{company.name}". Ask the employer to add you, or add yourself in the Employer tab.
+        Your address is not on the payroll of "{company.name}". Ask the employer to add you.
       </div>
     );
   const next = Number(job.lastProofAt) + 86_400;
@@ -55,7 +55,7 @@ function MyJob({ id }: { id: bigint }) {
           re-encrypts the value for this browser session alone.
         </p>
         <div className="grid3">
-          <Stat label="Monthly salary" value={mine && fmt(mine.salary)} />
+          <Stat label="Salary per pay run" value={mine && fmt(mine.salary)} />
           <Stat label="Paid to you so far" value={mine && fmt(mine.paid)} />
           <Stat label="Your cUSDC balance" value={mine && fmt(mine.balance)} />
         </div>
@@ -78,18 +78,19 @@ function MyJob({ id }: { id: bigint }) {
       <section className="card">
         <h3>Prove your income, keep your salary private</h3>
         <p className="muted">
-          A landlord or lender asks: "do you earn at least X a month?" Hushroll compares your last payment, the amount the token
+          A landlord or lender asks: "were you paid at least X?" Hushroll compares your last payment, the amount the token
           really transferred, with X inside FHE and publishes only the yes/no answer. A salary that was never paid proves nothing. Anyone can then verify that answer against the Zama KMS signatures on-chain. One proof per
-          day, so nobody can narrow down your salary by asking many thresholds.
+          day, and only round thresholds (multiples of 100 cUSDC), so asking many thresholds narrows your pay down slowly and
+          never to the cent.
         </p>
         <div className="form inline">
           <label>
-            Threshold (cUSDC per month)
+            Threshold (cUSDC, a multiple of 100)
             <input value={threshold} onChange={(e) => setThreshold(e.target.value)} inputMode="decimal" />
           </label>
           <Action
             label="Create income proof"
-            disabled={!Number(threshold) || cooling}
+            disabled={!Number(threshold) || Number(threshold) % 100 !== 0 || cooling}
             run={async () => {
               const r = await kit.sendHushroll(`Request proof "last payment ≥ ${threshold}"`, "requestIncomeProof", [id, toUnits(threshold)]);
               setProofId(kit.eventArg(r, "IncomeProofRequested", "proofId").toString());

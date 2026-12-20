@@ -49,7 +49,7 @@ export function Verify({ initialId }: { initialId?: string }) {
 function ProofCard({ id }: { id: bigint }) {
   const kit = useKit();
   const [proof, setProof] = useState<Proof | null>(null);
-  const [company, setCompany] = useState<{ name: string; employer: Hex; payRuns: bigint; employed: boolean } | null>(null);
+  const [company, setCompany] = useState<{ name: string; employer: Hex; payRuns: bigint; lastRunAt: bigint; employed: boolean } | null>(null);
   const [peek, setPeek] = useState<boolean | null>(null);
   const [error, setError] = useState("");
 
@@ -58,9 +58,9 @@ function ProofCard({ id }: { id: bigint }) {
       const p = (await kit.call("incomeProof", [id])) as Proof;
       if (/^0x0+$/.test(p.employee)) return setError(`There is no proof #${id}.`);
       setProof(p);
-      const [employer, , name, payRuns] = await kit.call("company", [p.companyId]);
+      const [employer, , name, payRuns, lastRunAt] = await kit.call("company", [p.companyId]);
       const [employed] = await kit.call("employment", [p.companyId, p.employee]);
-      setCompany({ name, employer, payRuns, employed });
+      setCompany({ name, employer, payRuns, lastRunAt, employed });
     } catch (e) {
       setError(errText(e));
     }
@@ -94,6 +94,7 @@ function ProofCard({ id }: { id: bigint }) {
             </Explorer>
           ) : null}{" "}
           · {company?.payRuns.toString()} payroll run{company?.payRuns === 1n ? "" : "s"}
+          {company?.lastRunAt ? `, last ${new Date(Number(company.lastRunAt) * 1000).toLocaleString()}` : ""}
         </dd>
         <dt>Employed now</dt>
         <dd>{company ? (company.employed ? "yes" : "no, removed since the proof") : "…"}</dd>

@@ -51,6 +51,19 @@
   },
   {
     "type": "function",
+    "name": "THRESHOLD_STEP",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "addEmployee",
     "inputs": [
       {
@@ -659,6 +672,11 @@
   },
   {
     "type": "error",
+    "name": "AuditorIsEmployee",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "EmployerIsEmployee",
     "inputs": []
   },
@@ -713,6 +731,11 @@
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "ThresholdNotRound",
+    "inputs": []
   },
   {
     "type": "error",

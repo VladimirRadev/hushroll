@@ -134,7 +134,7 @@ function CompanyAdmin({ id, remember }: { id: bigint; remember: () => void }) {
         Company #{id.toString()} "{company.name}" belongs to {short(company.employer)}. Only its employer can manage it.
       </div>
     );
-  const full = staff.length >= 10;
+  const full = staff.length >= 9; // MAX_EMPLOYEES
 
   return (
     <>
@@ -152,7 +152,7 @@ function CompanyAdmin({ id, remember }: { id: bigint; remember: () => void }) {
             <input value={who} onChange={(e) => setWho(e.target.value.trim())} placeholder="0x…" aria-invalid={who !== "" && !isAddress(who)} />
           </label>
           <label>
-            Monthly salary (cUSDC)
+            Salary per pay run (cUSDC)
             <input value={salary} onChange={(e) => setSalary(e.target.value)} inputMode="decimal" />
           </label>
           <Action
@@ -173,7 +173,7 @@ function CompanyAdmin({ id, remember }: { id: bigint; remember: () => void }) {
             ))}
           </ul>
         ) : (
-          <p className="muted">No employees yet. Tip: paste your own address to try the Employee tab with the same wallet.</p>
+          <p className="muted">No employees yet. A payroll run needs at least two; the employer and the auditor cannot be on the staff.</p>
         )}
       </section>
 
@@ -186,7 +186,7 @@ function CompanyAdmin({ id, remember }: { id: bigint; remember: () => void }) {
         <div className="row">
           <Action
             label={`Pay ${staff.length} employee${staff.length === 1 ? "" : "s"}`}
-            disabled={!staff.length}
+            disabled={staff.length < 2} // MIN_EMPLOYEES
             run={async () => {
               await kit.sendHushroll(`Run payroll for ${staff.length} employees`, "runPayroll", [id]);
               setTotals(null);
