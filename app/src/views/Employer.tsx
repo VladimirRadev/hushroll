@@ -144,7 +144,7 @@ function CompanyAdmin({ id, remember }: { id: bigint; remember: () => void }) {
         </h3>
         <p className="muted">
           The salary is encrypted in your browser with Zama's public FHE key, together with a zero-knowledge proof that you encrypted it.
-          The chain only ever sees ciphertext. Up to 10 people per company, so one payroll run fits in a single transaction.
+          The chain only ever sees ciphertext. A payroll run needs 2 to 9 people: at least 2 so the auditor's total never equals one salary, at most 9 so one run fits in a single transaction.
         </p>
         <div className="form inline">
           <label>

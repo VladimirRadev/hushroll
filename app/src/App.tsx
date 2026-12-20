@@ -151,7 +151,7 @@ function WhoSeesWhat() {
     ["Amount paid to one employee", "yes", "only their own", "no", "no"],
     ["Company payroll totals", "yes", "no", "yes", "no"],
     ["Token balances", "own", "own", "no", "no"],
-    ['"Salary ≥ X" for a proof the employee asked for', "public", "public", "public", "yes, verified on-chain"],
+    ['"Last payment ≥ X" for a proof the employee asked for', "public", "public", "public", "yes, verified on-chain"],
   ];
   return (
     <section className="card">
