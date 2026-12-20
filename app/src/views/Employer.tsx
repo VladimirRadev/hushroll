@@ -247,7 +247,7 @@ function StaffRow({ id, who, onChange }: { id: bigint; who: Hex; onChange: () =>
         {short(who)}
       </Explorer>
       <Secret
-        value={vals ? `${fmt(vals.salary)} / mo · paid ${fmt(vals.paid)}` : null}
+        value={vals ? `${fmt(vals.salary)} per run · paid ${fmt(vals.paid)}` : null}
         reveal={async () => {
           const [, salary, paid] = await kit.call("employment", [id, who]);
           const [s, p] = await kit.decrypt([{ handle: salary }, { handle: paid }]);
