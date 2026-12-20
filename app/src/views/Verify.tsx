@@ -93,7 +93,7 @@ function ProofCard({ id }: { id: bigint }) {
               {short(company.employer)}
             </Explorer>
           ) : null}{" "}
-          · {company?.payRuns.toString()} payroll runs
+          · {company?.payRuns.toString()} payroll run{company?.payRuns === 1n ? "" : "s"}
         </dd>
         <dt>Employed now</dt>
         <dd>{company ? (company.employed ? "yes" : "no, removed since the proof") : "…"}</dd>

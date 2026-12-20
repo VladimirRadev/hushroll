@@ -12,7 +12,7 @@ Each role can open exactly what it needs and nothing more:
 **Live demo:** https://vladimirradev.github.io/hushroll/ (Sepolia today; BSC testnet next, see [Deployments](#deployments))
 **Track:** Zama, Confidential Onchain Finance, BNB Chain Privacy Hackathon
 
-![Employer view: three encrypted salaries, one payroll run, decrypted totals](docs/img/employer.png)
+![Employer view: two encrypted salaries, one payroll run, decrypted totals](docs/img/employer.png)
 
 ## Why payroll
 
