@@ -17,9 +17,9 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 ///           also checks `employment(...).active` and who the employer is.
 contract Hushroll is ZamaMultiChainConfig {
     /// @notice Upper bound so one payroll run fits a single transaction. Measured on Sepolia:
-    ///         1.45M gas per employee (10 staff = 15.5M, under the 16.78M EIP-7825 tx cap) and
-    ///         0.92M HCU / 0.24M HCU depth per employee (Zama caps 20M / 5M per tx).
-    uint256 public constant MAX_EMPLOYEES = 10;
+    ///         1.06M + 1.67M gas per employee (9 staff = 16.13M, under the 16.78M EIP-7825 tx cap;
+    ///         10 staff = 17.81M is over it) and 0.92M HCU / 0.24M HCU depth per employee (Zama caps 20M / 5M per tx).
+    uint256 public constant MAX_EMPLOYEES = 9;
     /// @notice A run total of one person would be that person's pay, readable by the auditor.
     uint256 public constant MIN_EMPLOYEES = 2;
     /// @notice Minimum time between two income proofs of the same employee in the same company.
