@@ -21,9 +21,13 @@ contract Hushroll is ZamaMultiChainConfig {
     ///         10 staff = 17.81M is over it) and 0.92M HCU / 0.24M HCU depth per employee (Zama caps 20M / 5M per tx).
     uint256 public constant MAX_EMPLOYEES = 9;
     /// @notice A run total of one person would be that person's pay, readable by the auditor.
+    ///         This counts listed staff: an underfunded run or a zero salary can still pay one person only.
     uint256 public constant MIN_EMPLOYEES = 2;
+    /// @notice Income proof thresholds are whole multiples of 100 cUSDC (6 decimals), so all proofs of one
+    ///         employee together reveal at most ~7 bits instead of pinning the salary to the cent.
+    uint64 public constant THRESHOLD_STEP = 100e6;
     /// @notice Minimum time between two income proofs of the same employee in the same company.
-    ///         Each proof leaks one bit about the salary; the cooldown limits a binary search.
+    ///         Each proof leaks one bit about the pay; the cooldown slows a binary search, THRESHOLD_STEP caps it.
     uint256 public constant PROOF_COOLDOWN = 1 days;
 
     struct Company {
@@ -84,6 +88,8 @@ contract Hushroll is ZamaMultiChainConfig {
     error TooManyEmployees();
     error TooFewEmployees();
     error EmployerIsEmployee();
+    error AuditorIsEmployee();
+    error ThresholdNotRound();
     error EmptyInputProof();
     error NotPaidYet();
     error ProofCooldown(uint256 availableAt);
@@ -117,6 +123,8 @@ contract Hushroll is ZamaMultiChainConfig {
     ///         A former auditor keeps access to the totals it was already granted, not to later ones.
     function setAuditor(uint256 companyId, address auditor) external onlyEmployer(companyId) {
         Company storage c = _companies[companyId];
+        // an auditor on the staff could subtract its own pay from a 2-person total
+        if (_employees[companyId][auditor].active) revert AuditorIsEmployee();
         c.auditor = auditor;
         if (auditor != address(0) && c.payRuns > 0) {
             FHE.allow(c.totalPaid, auditor);
@@ -132,6 +140,7 @@ contract Hushroll is ZamaMultiChainConfig {
     {
         if (employee == address(0)) revert ZeroAddress();
         if (employee == msg.sender) revert EmployerIsEmployee();
+        if (employee == _companies[companyId].auditor) revert AuditorIsEmployee();
         Employee storage e = _employees[companyId][employee];
         if (e.active) revert AlreadyEmployed();
         address[] storage staff = _staff[companyId];
@@ -213,6 +222,7 @@ contract Hushroll is ZamaMultiChainConfig {
     function requestIncomeProof(uint256 companyId, uint64 threshold) external returns (uint256 proofId) {
         Employee storage e = _employees[companyId][msg.sender];
         if (!e.active) revert NotEmployed();
+        if (threshold % THRESHOLD_STEP != 0) revert ThresholdNotRound();
         if (!FHE.isInitialized(e.lastPaid)) revert NotPaidYet();
         uint256 availableAt = e.lastProofAt == 0 ? 0 : uint256(e.lastProofAt) + PROOF_COOLDOWN;
         if (block.timestamp < availableAt) revert ProofCooldown(availableAt);
