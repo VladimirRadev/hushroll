@@ -28,7 +28,12 @@ for (let n = 1; n <= max; n++) {
   const who = privateKeyToAccount(generatePrivateKey()).address;
   const { encryptedValues, inputProof } = await sdk.encrypt({ values: [{ value: 1000n * 10n ** 6n, type: "euint64" }], contractAddress: net.hushroll, userAddress: account.address } as never);
   const r = await send("addEmployee", [id, who, encryptedValues[0], inputProof]);
-  const gas = await publicClient.estimateContractGas({ address: net.hushroll, abi: hushrollAbi, functionName: "runPayroll", args: [id], account, blockNumber: r.blockNumber } as never);
+  let gas = 0n;
+  for (let i = 1; !gas; i++) {
+    // publicnode is load-balanced: a lagging node may not have the block yet.
+    try { gas = await publicClient.estimateContractGas({ address: net.hushroll, abi: hushrollAbi, functionName: "runPayroll", args: [id], account, blockNumber: r.blockNumber } as never); }
+    catch (e) { if (i === 10) throw e; await new Promise((res) => setTimeout(res, 3000)); }
+  }
   console.log(`staff=${n} runPayroll gas=${gas}`);
 }
 if (process.env.RUN) {
