@@ -34,7 +34,7 @@ export const NETS: Record<Net["key"], Net> = {
     fhe: sepoliaFhe,
     rpc: "https://ethereum-sepolia-rpc.publicnode.com",
     explorer: "https://sepolia.etherscan.io",
-    hushroll: "0x3f014d65DF6D41dcB2ac65854c2836aF7380E98C",
+    hushroll: "0x812088346F122D4f0FeAb560945Ea1678c832c3d",
     cusdc: "0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639",
     usdc: "0x9b5Cd13b8eFbB58Dc25A05CF411D8056058aDFfF",
   },
