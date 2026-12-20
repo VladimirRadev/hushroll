@@ -1,0 +1,61 @@
+{
+ "net": "sepolia",
+ "hushroll": "0x0C434728D8e0DB1C436C8867feA45161D90ce23A",
+ "startedAt": "2026-12-20T12:05:28.980Z",
+ "mintUSDC": {
+  "hash": "0xa3c239fb160bda930d168837f87165e61a669a99729ce2d270ea89c5d9a232eb",
+  "gas": "140976"
+ },
+ "approveWrap": {
+  "hash": "0x83fdcddb24756666a074338ef9b162ecc85bf15600f9c73bb0cffb78df2c9568",
+  "gas": "128285"
+ },
+ "wrap": {
+  "hash": "0x1cd5f957eb5d278e6e32bd398277d5fc1a76eb88e94f5dba1f346ae2f35ed743",
+  "gas": "817108"
+ },
+ "setOperator": {
+  "hash": "0x44bd7b64c5b263320da7f955353b6bdb3876b5f3c81fe688b6ea1e482aa0db5e",
+  "gas": "35629"
+ },
+ "createCompany": {
+  "hash": "0xb3ad37bea4fff53dc75f2a8df4583d43ed58e4ed5bc1d462aa0c6c9b104e1feb",
+  "gas": "362870"
+ },
+ "companyId": "3",
+ "createdBlock": "12376102",
+ "addEmployee_alice": {
+  "hash": "0xcce8c205ccc8ec1aea761ce7c89cf7b78b5e130cbe8f91ab36410ecbc0b3552b",
+  "gas": "1018559"
+ },
+ "addEmployee_bob": {
+  "hash": "0x9aa422ef36f020df2a1d26608e82be235fbb46cce7c010e7243ad68dd47f705c",
+  "gas": "920663"
+ },
+ "runPayroll": {
+  "hash": "0xd189ea720277582d457bc8ff6a156c687ce1dcb1e84a84a6b4bd7bb6ae09acd9",
+  "gas": "4065963"
+ },
+ "alice": {
+  "salary": "4200000000",
+  "paid": "4200000000",
+  "balance": "25200000000"
+ },
+ "auditorTotal": "7300000000",
+ "auditorSalary": "refused: Account 0xd7136fc3C483D371A8Ab594dce0dd3371975614d is not entitled to decrypt encrypted value 0xa0a037556c06d039fc50f7de",
+ "requestIncomeProof": {
+  "hash": "0xcdf4e983bc2aebf700d5a421714b17bf31ddb55c78c0481a1271072e9d62ffbb",
+  "gas": "675139"
+ },
+ "verifyIncomeProof": {
+  "hash": "0xb8d635ee3c61cd5386c75d9f386a2f83478e8213cd600068a7ebcab0a5790b9f",
+  "gas": "383558"
+ },
+ "incomeProof": {
+  "id": "2",
+  "threshold": "4000000000",
+  "meets": true,
+  "requestBlock": "12376107"
+ },
+ "ok": true
+}
