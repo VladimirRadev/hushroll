@@ -11,6 +11,22 @@ Each role can open exactly what it needs and nothing more:
 
 **Live demo:** https://vladimirradev.github.io/hushroll/ (Sepolia today; BSC testnet next, see [Deployments](#deployments))
 **Track:** Zama, Confidential Onchain Finance, BNB Chain Privacy Hackathon
+**Contract source:** verified on [Sourcify](https://repo.sourcify.dev/11155111/0x812088346F122D4f0FeAb560945Ea1678c832c3d) (exact match of creation and runtime bytecode)
+
+### Try it in two minutes, without a wallet
+
+Open the live demo and press **Try without a wallet**.
+The page then signs inside the browser with public test accounts, and a selector in the header switches between them:
+
+| Account | What to do | What you see |
+|---|---|---|
+| Alice, employee | Employee tab, **Decrypt my numbers** | Her salary at "Northwind Robotics" (company #8): 5,200 cUSDC per run, 62,400 paid over 12 runs |
+| Auditor | Auditor tab, **Decrypt**, then **Decrypt salary** | Northwind's totals (152,100 paid, 12,800 in the last run), and the Zama KMS refusing each salary |
+| Lender | Lender tab, **Open a sample proof** | Alice's proof #8, "last payment at least 5,000 cUSDC": true, verified on-chain |
+| Demo employer | Employer tab, top to bottom | Mint test cUSDC, create a company, add Alice and Bob with one click each, run payroll, decrypt the totals |
+
+The keys of these accounts are derived from a public string (`app/src/demo.ts`), so anyone can use them, and anyone can also spend their test ETH. If one runs dry, connect your own wallet: one wallet can play every role.
+The employers of the evidence companies use private keys, so nobody can change Northwind or the other companies below.
 
 ![Employer view: three encrypted salaries, one payroll run, decrypted totals (12,500 cUSDC)](docs/img/employer.png)
 
@@ -37,6 +53,45 @@ It also adds something a bank transfer cannot do: **a verifiable income proof th
 | Employee | Auditor | Lender |
 |---|---|---|
 | ![Employee view](docs/img/employee.png) | ![Auditor view with KMS refusals](docs/img/auditor.png) | ![Verified income proof](docs/img/verify.png) |
+
+## Evidence you can check yourself, with no key
+
+`app/scripts/usage.ts` ran ten companies with 2 to 9 people each on the live Sepolia contract on 21 Dec 2026: 102 payroll runs, two raises, two people leaving, one underfunded run, 21 income proofs and 40 forbidden decryptions.
+Every step is one line of [`docs/evidence/usage-sepolia.jsonl`](docs/evidence/usage-sepolia.jsonl): the transaction, the expected clear values, and what each role decrypted.
+`app/scripts/verify.ts` re-checks that log against the chain and the Zama KMS. It needs no private key: it reads the chain, and it decrypts as the public test accounts (the employees, the auditor and the lender of Northwind are public accounts; the other companies' people are too, see `demoKey` in `app/src/demo.ts`).
+
+```bash
+cd app && npm ci && npm run verify   # about 6 minutes; FAST=1 skips the live decryptions
+```
+
+It checks, for every logged step:
+1. the receipt succeeded, came from the logged sender, called the logged function on the logged contract;
+2. each payroll run emitted `PayrollRun` and one encrypted `ConfidentialTransfer` per employee;
+3. no clear salary, payment or total appears anywhere in the calldata, event data or topics of the 183 Hushroll calls that carry pay data (company, staff, payroll and proof verification; token funding and the proof threshold are public by design and not scanned);
+4. each income proof is stored on-chain with the expected yes/no answer, the Zama relayer returns the same answer with KMS signatures, and a forged answer reverts;
+5. each employee re-decrypts their own transfer, salary and paid total, and each auditor re-decrypts the company totals, all equal to the log;
+6. each forbidden decryption (auditor reads a salary, colleague reads a salary, auditor reads a transfer, lender reads a total) is refused again, live.
+
+Output of the last run, 21 Dec 2026 15:37 Sofia time ([`docs/evidence/verify-sepolia.log`](docs/evidence/verify-sepolia.log)):
+
+```
+companies 10, payroll runs 102, encrypted transfers 430,
+underfunded runs 1, salary changes 2, removals 2,
+income proofs 21 (true 10, false 11), forged answers rejected 21,
+forbidden decryptions refused 40/40, transactions 287, gas 784421289, cUSDC paid 2104512
+VERIFIED: all 1714 checks passed
+```
+
+Editing the log makes the check fail: on the first company alone, four edited values gave `FAILED 4 of 167 checks`.
+
+## Real and simulated
+
+| Real | Simulated |
+|---|---|
+| Zama's fhEVM coprocessor, ACL, KMS threshold signatures and relayer on Sepolia testnet: every encryption, decryption, refusal and proof above | The money: `cUSDCMock` is Zama's test token, and test USDC is minted for free |
+| The Hushroll contract, Sourcify-verified, with no admin key | The companies and people of the usage run are scripted, with made-up names |
+| Every transaction in the evidence log and in the demo | The 38 Foundry tests run on Zama's mock coprocessor (`fhevm-forge`), not on real FHE |
+| Gas per payroll run, measured on-chain (below) | BSC testnet: not deployed yet, waiting for 0.003 testnet BNB |
 
 ## Confidentiality design: who can decrypt what
 
@@ -105,7 +160,15 @@ Zama fhEVM coprocessor + ACL ──▶ KMS threshold network ──▶ relayer (
 |---|---|---|
 | Sepolia (Zama fhEVM v0.14) | Hushroll | [`0x812088346F122D4f0FeAb560945Ea1678c832c3d`](https://sepolia.etherscan.io/address/0x812088346F122D4f0FeAb560945Ea1678c832c3d) (deploy tx [`0xb718d724…`](https://sepolia.etherscan.io/tx/0xb718d724a92865910c5ff0d64aa340a384b76a336ab012a4098ac8f4b24a245d)) |
 | Sepolia | cUSDCMock (Zama) | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) |
-| BSC testnet | Hushroll | deploy pending: waiting for testnet BNB (the faucet needs a mainnet balance); the same `Deploy.s.sol`, cUSDCMock [`0xbD87…9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
+| BSC testnet | Hushroll | deploy pending: waiting for 0.003 testnet BNB (the faucet needs a mainnet balance). One command, below. cUSDCMock [`0xbD87…9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
+
+Deploying to BSC testnet is one step once the deployer holds testnet BNB:
+
+```bash
+forge build && cd app && NET=bsc DEPLOYER_KEY_FILE=<key file> npm run deploy && NET=bsc npm run e2e
+```
+
+`npm run deploy` sends the creation transaction with the node's own gas estimate (`forge script` underestimates FHE gas about 7 times), publishes the source on Sourcify and points `app/src/chain.ts` at the new address. `npm run e2e` then drives the whole flow on BSC testnet.
 
 Live evidence on Sepolia:
 - Full scripted run (`docs/evidence/e2e-sepolia.json`):
@@ -118,9 +181,18 @@ Live evidence on Sepolia:
 ## Limits and mainnet readiness
 
 - **2 to 9 employees per company per payroll run.** Measured on Sepolia (`app/scripts/gas-curve.ts`), `runPayroll` costs 1.06M gas plus 1.67M gas per employee. Ten employees cost 17.81M gas, which is above the 16,777,216-gas per-transaction cap of EIP-7825, so `MAX_EMPLOYEES = 9`. The minimum of 2 keeps a run total from being one listed person's pay. The FHE cost is 0.92M HCU and 0.24M HCU depth per employee, well under Zama's per-transaction caps of 20M and 5M. A larger company would split its payroll into batches; that change is one loop bound and an index.
-- **Gas.** On Sepolia, `addEmployee` costs about 1.0M gas, `requestIncomeProof` 0.77M and `verifyIncomeProof` 0.38M.
+- **Gas.** On Sepolia, measured over the usage run, `addEmployee` costs 0.93M to 1.02M gas (46 calls), `requestIncomeProof` 0.68M and `verifyIncomeProof` 0.38M (21 calls each). A company's first run costs more, because it creates the encrypted totals: in the usage run 2 people cost 4.51M gas the first time and 3.59M after that, and 9 people 16.14M and 13.06M.
 - **For mainnet:** swap `cUSDCMock` for a production ERC-7984 token, put the employer role behind a multisig, and keep the same contract. No admin key, no upgrade proxy, no fee: there is nothing to rug.
 - **Not built (on purpose):** streaming or vesting, tax withholding, multi-currency payroll.
+
+### Honest limits
+
+- **An income proof cannot reveal the exact salary, but proofs add up.** Each proof publishes one bit for one threshold. Thresholds are whole multiples of 100 cUSDC and each employee gets one proof per company per 24 hours, so someone who collects all of one person's proofs can narrow a salary below 12,800 cUSDC to one 100-cUSDC band after about 7 proofs, that is 7 days (a binary search over 128 bands), and never further.
+- **What the public sees.** Addresses, company names, the number of staff, when each run happened, raises and departures as events (not amounts), and proof thresholds. The change between two run totals shows the pay of whoever joined, left or got a raise in between; only the auditor and the employer can decrypt totals.
+- **Trust in Zama's KMS.** Decryption depends on Zama's threshold KMS and relayer on testnet. A forged answer is rejected on-chain, but if the KMS were down, nobody could decrypt until it returned.
+- **The public test accounts can be drained.** Anyone can move their test ETH and cUSDC; the evidence stays valid because it is checked against payroll state in the contract, not against balances.
+- **A proof is a snapshot.** It has no expiry; the Lender page shows whether the person is still employed and how often the employer has paid.
+- **One network so far.** The same bytecode is ready for BSC testnet; it is not deployed because the faucet needs a mainnet balance.
 
 ## Run it
 
@@ -143,14 +215,21 @@ cd app
 NET=sepolia EMPLOYER_KEY_FILE=<file with a funded key> DEMO_KEYS=<json with alice/bob/auditor/lender keys> npm run e2e
 ```
 
+The ten-company usage run and its check:
+```bash
+cd app
+NET=sepolia EMPLOYER_KEYS=<json array of 3 funded keys> npm run usage   # appends to docs/evidence/usage-sepolia.jsonl
+NET=sepolia npm run verify                                              # no key needed
+```
+
 ## Judges' guide
 
 | Criterion | Where to look |
 |---|---|
 | Use case | Payroll is a real, recurring and privacy-critical flow. Income proofs serve lenders and landlords, who need an answer, not the number. |
 | Confidentiality design | The ACL table above; `_setSalary`, `_grantTotals` and `requestIncomeProof` in `src/Hushroll.sol`. |
-| Functionality | The live demo; `docs/evidence/e2e-sepolia.json`; 38 Foundry tests. |
-| UX | Four role tabs; every encrypted value shows as ●●●●● until its owner decrypts it; refusals are shown, not hidden; a proof is shared as one link. |
+| Functionality | The live demo without a wallet; ten companies and 102 payroll runs in `docs/evidence/usage-sepolia.jsonl`, re-checked by `npm run verify` with no key; 38 Foundry tests. |
+| UX | "Try without a wallet" with five public roles; four role tabs; every encrypted value shows as ●●●●● until its owner decrypts it; refusals are shown, not hidden; a proof is shared as one link. |
 | Mainnet readiness | Measured gas and HCU limits, a standard ERC-7984 token, no admin powers. |
 
 ## Licence
