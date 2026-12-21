@@ -7,8 +7,9 @@ import { CompanyPicker, ConnectFirst, Secret, useCompany } from "./shared.tsx";
 export function Auditor() {
   const kit = useKit();
   const saved = useSavedCompanies(kit.net);
-  const [picked, setCompanyId] = useState(saved.ids[0] ?? "");
-  const companyId = picked || (isDemo(kit.address) ? (DEMO_COMPANY[kit.net.key] ?? "") : ""); // public accounts open Northwind
+  const [picked, setCompanyId] = useState<string | null>(null);
+  // until the visitor picks one: public test accounts open Northwind, everyone else their last saved company
+  const companyId = picked ?? (isDemo(kit.address) ? (DEMO_COMPANY[kit.net.key] ?? "") : (saved.ids[0] ?? ""));
   if (!kit.onChain) return <ConnectFirst />;
   return (
     <>
