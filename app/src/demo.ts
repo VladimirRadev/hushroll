@@ -17,7 +17,8 @@ export const DEMO_ROLES = [
   { label: "auditor", name: "Auditor", tab: "auditor" },
   { label: "lender", name: "Lender", tab: "verify" },
 ] as const;
-export const isDemo = (addr?: string) => !!addr && DEMO_ROLES.some((r) => demoAddress(r.label).toLowerCase() === addr.toLowerCase());
+const demoAddrs = new Set(DEMO_ROLES.map((r) => demoAddress(r.label).toLowerCase()));
+export const isDemo = (addr?: string) => !!addr && demoAddrs.has(addr.toLowerCase());
 
 // "Northwind Robotics": paid 12 times by a private employer in the usage run (docs/evidence/usage-sepolia.jsonl).
 // Alice, Bob and Carol work there and the public Auditor audits it; DEMO_PROOF is Alice's verified income proof.

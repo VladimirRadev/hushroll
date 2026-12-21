@@ -65,24 +65,24 @@ cd app && npm ci && npm run verify   # about 6 minutes; FAST=1 skips the live de
 ```
 
 It checks, for every logged step:
-1. the receipt succeeded, came from the logged sender, called the logged function on the logged contract;
+1. the log agrees with itself (what each role decrypted is what the script expected), and each receipt succeeded, came from the logged sender and called the logged function on the logged contract;
 2. each payroll run emitted `PayrollRun` and one encrypted `ConfidentialTransfer` per employee;
 3. no clear salary, payment or total appears anywhere in the calldata, event data or topics of the 183 Hushroll calls that carry pay data (company, staff, payroll and proof verification; token funding and the proof threshold are public by design and not scanned);
-4. each income proof is stored on-chain with the expected yes/no answer, the Zama relayer returns the same answer with KMS signatures, and a forged answer reverts;
-5. each employee re-decrypts their own transfer, salary and paid total, and each auditor re-decrypts the company totals, all equal to the log;
-6. each forbidden decryption (auditor reads a salary, colleague reads a salary, auditor reads a transfer, lender reads a total) is refused again, live.
+4. each income proof is stored on-chain with the expected yes/no answer for the logged employee, company and threshold; the Zama relayer returns the same answer, and the KMS verifier contract accepts its threshold signatures for that answer and rejects them for the opposite bit (the check `FHE.checkSignatures` makes inside `verifyIncomeProof`);
+5. the employees re-decrypt all 430 transfers; each run's transfers add up to the run total the auditor saw, and only the underfunded run has an unpaid person; each employee re-decrypts their salary and paid total, and each auditor the company's total paid and last run total, all equal to the log;
+6. for each forbidden decryption (auditor reads a salary, colleague reads a salary, auditor reads a transfer, lender reads a total) the ACL does not list the reader, and the KMS refuses it again, live.
 
-Output of the last run, 21 Dec 2026 15:37 Sofia time ([`docs/evidence/verify-sepolia.log`](docs/evidence/verify-sepolia.log)):
+Output of the last run, 21 Dec 2026 15:49 Sofia time ([`docs/evidence/verify-sepolia.log`](docs/evidence/verify-sepolia.log)):
 
 ```
 companies 10, payroll runs 102, encrypted transfers 430,
 underfunded runs 1, salary changes 2, removals 2,
 income proofs 21 (true 10, false 11), forged answers rejected 21,
 forbidden decryptions refused 40/40, transactions 287, gas 784421289, cUSDC paid 2104512
-VERIFIED: all 1714 checks passed
+VERIFIED: all 2046 checks passed
 ```
 
-Editing the log makes the check fail: on the first company alone, four edited values gave `FAILED 4 of 167 checks`.
+Editing the log makes the check fail: on the first company alone (52 lines), four edited values (a function name, an expected payment, a logged decryption and a proof answer) gave `FAILED 7 of 201 checks`.
 
 ## Real and simulated
 
@@ -165,7 +165,7 @@ Zama fhEVM coprocessor + ACL ──▶ KMS threshold network ──▶ relayer (
 Deploying to BSC testnet is one step once the deployer holds testnet BNB:
 
 ```bash
-forge build && cd app && NET=bsc DEPLOYER_KEY_FILE=<key file> npm run deploy && NET=bsc npm run e2e
+forge build && cd app && NET=bsc DEPLOYER_KEY_FILE=<key file> npm run deploy && NET=bsc EMPLOYER_KEY_FILE=<key file> DEMO_KEYS=<json with alice/bob/auditor/lender keys> npm run e2e
 ```
 
 `npm run deploy` sends the creation transaction with the node's own gas estimate (`forge script` underestimates FHE gas about 7 times), publishes the source on Sourcify and points `app/src/chain.ts` at the new address. `npm run e2e` then drives the whole flow on BSC testnet.
@@ -191,6 +191,7 @@ Live evidence on Sepolia:
 - **What the public sees.** Addresses, company names, the number of staff, when each run happened, raises and departures as events (not amounts), and proof thresholds. The change between two run totals shows the pay of whoever joined, left or got a raise in between; only the auditor and the employer can decrypt totals.
 - **Trust in Zama's KMS.** Decryption depends on Zama's threshold KMS and relayer on testnet. A forged answer is rejected on-chain, but if the KMS were down, nobody could decrypt until it returned.
 - **The public test accounts can be drained.** Anyone can move their test ETH and cUSDC; the evidence stays valid because it is checked against payroll state in the contract, not against balances.
+- **The test accounts' keys are public, so their own data can be shared.** Anyone can sign as Alice and call the ACL's `allow` to let another account decrypt Alice's salary, as any real employee can do with their own key; no contract can stop an owner from sharing. `npm run verify` reads the ACL for every forbidden decryption and would report such a grant.
 - **A proof is a snapshot.** It has no expiry; the Lender page shows whether the person is still employed and how often the employer has paid.
 - **One network so far.** The same bytecode is ready for BSC testnet; it is not deployed because the faucet needs a mainnet balance.
 

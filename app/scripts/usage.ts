@@ -316,7 +316,7 @@ async function proof(lane: Lane, id: bigint, emp: Emp, threshold: bigint) {
   try {
     await pc.simulateContract({ address: net.hushroll, abi: hushrollAbi, functionName: "verifyIncomeProof", args: [proofId, encodeAbiParameters([{ type: "bool" }], [!clear]), res.decryptionProof], account: lane.lender.account, blockNumber: lane.lastBlock } as never);
   } catch (e) {
-    forgedRejected = true;
+    forgedRejected = /revert/i.test(String((e as any)?.shortMessage ?? e)); // a network error is not a rejection
     forgedError = String((e as any)?.shortMessage ?? (e as Error).message).split("\n")[0].slice(0, 120);
   }
   await lane.fundEth(lane.lender, parseEther("0.0005"));

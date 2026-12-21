@@ -143,7 +143,7 @@ function LiveStats() {
       {net.key === "sepolia" ? (
         <>
           {" "}(<a href={`https://repo.sourcify.dev/${net.viem.id}/${net.hushroll}`} target="_blank" rel="noreferrer">verified source</a>,{" "}
-          <a href={`${REPO}/blob/feat/hushroll-contracts/docs/evidence/usage-sepolia.jsonl`} target="_blank" rel="noreferrer">evidence log</a>)
+          <a href={`${REPO}/blob/HEAD/docs/evidence/usage-sepolia.jsonl`} target="_blank" rel="noreferrer">evidence log</a>)
         </>
       ) : null}
     </p>

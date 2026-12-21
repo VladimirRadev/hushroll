@@ -8,4 +8,4 @@ companies 10, payroll runs 102, encrypted transfers 430,
 underfunded runs 1, salary changes 2, removals 2,
 income proofs 21 (true 10, false 11), forged answers rejected 21,
 forbidden decryptions refused 40/40, transactions 287, gas 784421289, cUSDC paid 2104512
-VERIFIED: all 1714 checks passed
+VERIFIED: all 2046 checks passed

@@ -2,7 +2,7 @@
 // it signs decryption requests with the public test accounts of src/demo.ts, which the usage run paid.
 // usage: npm run verify   (NET=sepolia by default; FAST=1 skips the live decryptions; LOG=<file> checks another log)
 import { readFileSync } from "node:fs";
-import { createPublicClient, http, parseAbiItem, parseEventLogs, decodeFunctionData, pad, toHex, type Hex } from "viem";
+import { createPublicClient, http, parseAbi, parseAbiItem, parseEventLogs, decodeFunctionData, encodeAbiParameters, pad, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createWalletClient } from "viem";
 import { ZamaSDK, MemoryStorage } from "@zama-fhe/sdk";
@@ -16,11 +16,13 @@ const FAST = !!process.env.FAST;
 const transport = http(net.rpc, { retryCount: 5, retryDelay: 2000 });
 const pc = createPublicClient({ chain: net.viem, transport });
 const transferEvent = parseAbiItem("event ConfidentialTransfer(address indexed from, address indexed to, bytes32 indexed amount)");
+const aclAbi = parseAbi(["function isAllowed(bytes32 handle, address account) view returns (bool)"]);
+const kmsAbi = parseAbi(["function verifyDecryptionEIP712KMSSignatures(bytes32[] handlesList, bytes decryptedResult, bytes decryptionProof) returns (bool)"]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const log = readFileSync(process.env.LOG ?? new URL(`../../docs/evidence/usage-${net.key}.jsonl`, import.meta.url), "utf8")
   .trim().split("\n").map((l) => JSON.parse(l));
 
-let pass = 0;
+let pass = 0, forgedLive = 0, refusedLive = 0;
 const fails: string[] = [];
 function check(ok: boolean, what: string) {
   if (ok) pass++;
@@ -55,6 +57,14 @@ console.log(`Hushroll evidence check on ${net.key}: contract ${net.hushroll}, ${
 const bad = log.filter((r) => r.ok === false);
 check(bad.length === 0, `${bad.length} logged steps failed: ${bad.map((r) => r.kind).join(", ")}`);
 const count = (k: string) => log.filter((r) => r.kind === k).length;
+// The log agrees with itself: what each role decrypted is what the script expected.
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+for (const r of log) {
+  if (r.kind === "runChecked") check(same(r.auditor.decrypted, r.auditor.expected) && same(r.employee.decrypted, r.employee.expected), `run ${r.companyId}/${r.run}: logged decryptions differ from the expected values`);
+  if (r.kind === "employeeChecked") check(same(r.decrypted, r.expected), `${r.label}: logged decryption differs from the expected values`);
+  if (r.kind === "proofChecked") check(r.relayerAnswer === r.expected && r.onChain === r.expected, `proof #${r.proofId}: logged answers differ`);
+}
+const labelOf = new Map<string, string>(log.filter((r) => r.employeeLabel).map((r) => [r.employee.toLowerCase(), r.employeeLabel]));
 
 // 2. Every transaction exists on-chain, succeeded, came from the logged account and went to the right contract.
 const target: Record<string, Hex> = { mintUSDC: net.usdc, approveWrap: net.usdc, wrap: net.cusdc, setOperator: net.cusdc };
@@ -86,7 +96,7 @@ for (const r of runs) {
   const tr = (parseEventLogs({ abi: [transferEvent], logs: rc.logs }) as any[]).filter((l) => l.address.toLowerCase() === net.cusdc.toLowerCase());
   check(ev && String(ev.companyId) === r.companyId && Number(ev.run) === r.run && Number(ev.employees) === r.staff, `run ${r.companyId}/${r.run} PayrollRun event`);
   check(tr.length === r.staff && tr.every((l) => l.args.amount !== pad("0x0")), `run ${r.companyId}/${r.run}: ${tr.length} encrypted transfers for ${r.staff} staff`);
-  r.handle = tr.find((l) => String(l.args.to).toLowerCase() === r.employee.who.toLowerCase())?.args.amount;
+  r.paid = tr.map((l) => ({ to: String(l.args.to).toLowerCase(), handle: l.args.amount as Hex }));
 }
 
 // 4. No salary, payment or payroll total appears in clear in any Hushroll call or any event of a payroll tx.
@@ -113,20 +123,37 @@ console.log(`scanned ${scanned} txs for ${words.length} distinct clear amounts`)
 const proofs = log.filter((r) => r.kind === "proofChecked");
 await inChunks(proofs, 4, async (r) => {
   const p: any = await retry(() => pc.readContract({ address: net.hushroll, abi: hushrollAbi, functionName: "incomeProof", args: [BigInt(r.proofId)] } as never));
-  check(p.verifiedAt > 0n && p.meetsThreshold === r.expected && String(p.threshold) === r.threshold && p.employee.toLowerCase() === r.employee.toLowerCase(), `proof #${r.proofId} on-chain state`);
-  check(r.forgedRejected === true, `proof #${r.proofId}: the forged answer was rejected`);
+  check(p.verifiedAt > 0n && p.meetsThreshold === r.expected && String(p.threshold) === r.threshold && p.employee.toLowerCase() === r.employee.toLowerCase() && String(p.companyId) === r.companyId, `proof #${r.proofId} on-chain state`);
   if (FAST) return;
   const res: any = await retry(() => sdkFor("verifier").decryption.decryptPublicValuesWithProof([p.encryptedResult] as never));
   const raw = res.clearValues[p.encryptedResult];
-  check((raw === true || raw === 1n || raw === 1 || raw === "true") === r.expected, `proof #${r.proofId}: KMS public answer ${raw}`);
+  const clear = raw === true || raw === 1n || raw === 1 || raw === "true";
+  check(clear === r.expected, `proof #${r.proofId}: KMS public answer ${raw}`);
+  // The KMS threshold signatures fit the real answer and not the opposite bit: the check FHE.checkSignatures makes.
+  const kms = (answer: boolean) => retry(() => pc.readContract({ address: net.fhe.kmsContractAddress, abi: kmsAbi, functionName: "verifyDecryptionEIP712KMSSignatures", args: [[p.encryptedResult], encodeAbiParameters([{ type: "bool" }], [answer]), res.decryptionProof] } as never)
+    .catch((e) => { if (/revert/i.test(String(e?.shortMessage ?? e))) return "reverted"; throw e; }));
+  check((await kms(clear)) === true, `proof #${r.proofId}: KMS signatures accept the real answer`);
+  const forged = [false, "reverted"].includes(await kms(!clear) as never);
+  check(forged, `proof #${r.proofId}: KMS signatures reject the forged answer`);
+  if (forged) forgedLive++;
 });
 
 if (!FAST) {
-  // 6. Re-decrypt as the paid employees and the auditors: each transfer, each total, each salary.
+  // 6. Re-decrypt as the employees and the auditors: every transfer, each run's sum, each total, each salary.
   console.log("re-decrypting as the public test accounts...");
+  const got = new Map<string, bigint>();
+  const byLabel = new Map<string, Hex[]>();
+  for (const r of runs) for (const t of r.paid) byLabel.set(labelOf.get(t.to)!, [...(byLabel.get(labelOf.get(t.to)!) ?? []), t.handle]);
+  await inChunks([...byLabel], 4, async ([label, handles]) => {
+    const vals = await decrypt(label, handles.map((handle) => ({ handle, contract: net.cusdc })));
+    handles.forEach((h, i) => got.set(h, vals[i]));
+  });
   for (const r of runs) {
-    const [sent] = await decrypt(r.employee.label, [{ handle: r.handle, contract: net.cusdc }]);
-    check(String(sent) === r.employee.expected[0], `run ${r.companyId}/${r.run}: ${r.employee.label} received ${sent}`);
+    const vals = r.paid.map((t: any) => got.get(t.handle)!);
+    const sum = vals.reduce((a: bigint, v: bigint) => a + v, 0n);
+    const mine = got.get(r.paid.find((t: any) => t.to === r.employee.who.toLowerCase())?.handle);
+    check(String(mine) === r.employee.expected[0], `run ${r.companyId}/${r.run}: ${r.employee.label} received ${mine}`);
+    check(String(sum) === r.auditor.expected[1] && vals.some((v: bigint) => v === 0n) === r.underfunded, `run ${r.companyId}/${r.run}: transfers sum to ${sum}, underfunded ${r.underfunded}`);
   }
   for (const r of log.filter((x) => x.kind === "employeeChecked")) {
     const e: any = await retry(() => pc.readContract({ address: net.hushroll, abi: hushrollAbi, functionName: "employment", args: [BigInt(r.companyId), r.who] } as never));
@@ -136,22 +163,29 @@ if (!FAST) {
   for (const r of log.filter((x) => x.kind === "companyDone")) {
     const made = log.find((x) => x.kind === "companyCreated" && x.companyId === r.companyId);
     const c: any = await retry(() => pc.readContract({ address: net.hushroll, abi: hushrollAbi, functionName: "company", args: [BigInt(r.companyId)] } as never));
-    const [total] = await decrypt(made.auditorLabel, [{ handle: c[5], contract: net.hushroll }]);
-    check(String(total) === r.expectedTotal && Number(c[3]) === r.runs, `company ${r.companyId}: auditor total ${total}, runs ${c[3]}`);
+    const last = runs.filter((x) => x.companyId === r.companyId).at(-1);
+    const [total, lastRun] = await decrypt(made.auditorLabel, [{ handle: c[5], contract: net.hushroll }, { handle: c[6], contract: net.hushroll }]);
+    check(String(total) === r.expectedTotal && String(lastRun) === last.auditor.expected[1] && Number(c[3]) === r.runs, `company ${r.companyId}: auditor total ${total}, last run ${lastRun}, runs ${c[3]}`);
   }
 
-  // 7. The forbidden reads are still refused by the KMS today.
-  console.log("re-trying the forbidden decryptions...");
-  for (const r of log.filter((x) => x.kind === "refusal")) {
-    let refused = false;
-    try {
-      const role = log.find((x) => x.label && x.who === r.who)?.label ?? log.find((x) => x.auditor === r.who)?.auditorLabel ?? r.role;
-      await sdkFor(role).decryption.decryptValues([{ encryptedValue: r.handle, contractAddress: r.what.includes("payment") ? net.cusdc : net.hushroll }] as never);
-    } catch (e) {
-      refused = /not entitled|not allowed|unauthori/i.test(String((e as Error).message));
-    }
-    check(refused, `company ${r.companyId}: ${r.role} reading ${r.what} is refused`);
+}
+
+// 7. The forbidden reads are still forbidden today: the ACL does not list the reader, and the KMS refuses it live.
+// The test keys are public, so anyone can make an employee share their own value (ACL.allow); this check would show it.
+console.log(FAST ? "checking the ACL for the forbidden decryptions..." : "re-trying the forbidden decryptions...");
+const refusals = log.filter((x) => x.kind === "refusal");
+for (const r of refusals) {
+  const listed = await retry(() => pc.readContract({ address: net.fhe.aclContractAddress, abi: aclAbi, functionName: "isAllowed", args: [r.handle, r.who] } as never));
+  check(listed === false, `company ${r.companyId}: the ACL now lists ${r.role} for ${r.what} (someone holding a public test key granted it with ACL.allow; see the ACL's Allowed events)`);
+  if (FAST) continue;
+  let refused = false;
+  try {
+    await sdkFor(r.role).decryption.decryptValues([{ encryptedValue: r.handle, contractAddress: r.what.includes("payment") ? net.cusdc : net.hushroll }] as never);
+  } catch (e) {
+    refused = /not entitled|not allowed|unauthori/i.test(String((e as Error).message));
   }
+  check(refused, `company ${r.companyId}: ${r.role} reading ${r.what} is refused`);
+  if (refused) refusedLive++;
 }
 
 const companies = log.filter((r) => r.kind === "companyCreated");
@@ -159,7 +193,7 @@ const moved = log.filter((r) => r.kind === "companyDone").reduce((a, r) => a + B
 console.log(`
 companies ${companies.length}, payroll runs ${runs.length}, encrypted transfers ${runs.reduce((a, r) => a + r.staff, 0)},
 underfunded runs ${runs.filter((r) => r.underfunded).length}, salary changes ${count("updateSalary")}, removals ${count("removeEmployee")},
-income proofs ${proofs.length} (true ${proofs.filter((r) => r.expected).length}, false ${proofs.filter((r) => !r.expected).length}), forged answers rejected ${proofs.filter((r) => r.forgedRejected).length},
-forbidden decryptions refused ${log.filter((r) => r.kind === "refusal" && r.refused).length}/${count("refusal")}, transactions ${txs.length}, gas ${gas}, cUSDC paid ${moved / 1_000_000n}
+income proofs ${proofs.length} (true ${proofs.filter((r) => r.expected).length}, false ${proofs.filter((r) => !r.expected).length}), forged answers rejected ${FAST ? "(not checked)" : forgedLive},
+forbidden decryptions ${FAST ? `${refusals.length} (ACL only, KMS not re-tried)` : `refused ${refusedLive}/${refusals.length}`}, transactions ${txs.length}, gas ${gas}, cUSDC paid ${moved / 1_000_000n}
 ${fails.length ? `FAILED ${fails.length} of ${pass + fails.length} checks` : `VERIFIED: all ${pass} checks passed`}${FAST ? " (FAST: live decryptions skipped)" : ""}`);
 process.exit(fails.length ? 1 : 0);
