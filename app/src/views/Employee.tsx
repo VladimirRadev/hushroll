@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import type { Hex } from "viem";
 import { Action, fmt, toUnits, useKit, useSavedCompanies } from "../kit.tsx";
+import { DEMO_COMPANY, isDemo } from "../demo.ts";
 import { CompanyPicker, ConnectFirst, readToken, useCompany } from "./shared.tsx";
 
 export function Employee() {
   const kit = useKit();
   const saved = useSavedCompanies(kit.net);
-  const [companyId, setCompanyId] = useState(saved.ids[0] ?? "");
+  const [picked, setCompanyId] = useState(saved.ids[0] ?? "");
+  const companyId = picked || (isDemo(kit.address) ? (DEMO_COMPANY[kit.net.key] ?? "") : ""); // public accounts open Northwind
   if (!kit.onChain) return <ConnectFirst />;
   return (
     <>

@@ -116,3 +116,5 @@ td.yes { color: var(--ok); }
 td.no { color: #6b7385; }
 
 footer { max-width: 980px; margin: 0 auto; padding: 18px clamp(16px, 4vw, 40px) 40px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); }
+.live { font-size: 14px; color: var(--muted); margin: 10px 0 0; }
+.live b { color: var(--gold); }

@@ -6,6 +6,7 @@ import { ZamaProvider } from "@zama-fhe/react-sdk";
 import { createConfig as createZamaConfig } from "@zama-fhe/react-sdk/wagmi";
 import { web } from "@zama-fhe/sdk/web";
 import { NETS } from "./chain.ts";
+import { demoWallet } from "./demo.ts";
 import { App } from "./App.tsx";
 import "./styles.css";
 
@@ -13,7 +14,7 @@ const { sepolia, bsc } = NETS;
 
 export const wagmiConfig = createWagmiConfig({
   chains: [sepolia.viem, bsc.viem],
-  connectors: [injected()],
+  connectors: [injected(), injected({ target: { id: "hushroll-demo", name: "Public test account", provider: demoWallet as never } })],
   transports: { 11155111: http(sepolia.rpc), 97: http(bsc.rpc) },
 });
 

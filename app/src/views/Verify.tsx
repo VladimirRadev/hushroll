@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Hex } from "viem";
 import { Action, Explorer, errText, fmt, short, useKit } from "../kit.tsx";
 import { ConnectFirst } from "./shared.tsx";
+import { DEMO_PROOF } from "../demo.ts";
 
 type Proof = {
   employee: Hex;
@@ -41,7 +42,14 @@ export function Verify({ initialId }: { initialId?: string }) {
           Look up
         </button>
       </section>
-      {id ? <ProofCard key={`${kit.net.key}-${id}`} id={BigInt(id)} /> : <p className="muted">Open the link the employee sent you, or type the proof id.</p>}
+      {id ? (
+        <ProofCard key={`${kit.net.key}-${id}`} id={BigInt(id)} />
+      ) : (
+        <p className="muted">
+          Open the link the employee sent you, or type the proof id.{" "}
+          {DEMO_PROOF[kit.net.key] ? <a href={`#verify/${DEMO_PROOF[kit.net.key]}`}>Open a sample proof (#{DEMO_PROOF[kit.net.key]})</a> : null}
+        </p>
+      )}
     </>
   );
 }

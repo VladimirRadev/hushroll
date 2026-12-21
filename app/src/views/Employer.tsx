@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { isAddress, type Hex } from "viem";
 import { tokenAbi } from "../chain.ts";
 import { Action, Explorer, fmt, short, toUnits, useKit, useSavedCompanies } from "../kit.tsx";
-import { CompanyPicker, ConnectFirst, Secret, readToken, useCompany } from "./shared.tsx";
+import { CompanyPicker, ConnectFirst, DemoFill, Secret, readToken, useCompany } from "./shared.tsx";
 
 const FUND = 10_000n * 1_000_000n;
 const DAY = 86_400;
@@ -99,6 +99,7 @@ function CreateCompany({ onCreated }: { onCreated: (id: string) => void }) {
         <label>
           Auditor address <span className="muted">(optional, can see totals only)</span>
           <input value={auditor} onChange={(e) => setAuditor(e.target.value.trim())} placeholder="0x…" aria-invalid={bad} />
+          <DemoFill labels={["auditor"]} onPick={setAuditor} />
         </label>
         <Action
           label="Create company"
@@ -150,6 +151,7 @@ function CompanyAdmin({ id, remember }: { id: bigint; remember: () => void }) {
           <label>
             Employee address
             <input value={who} onChange={(e) => setWho(e.target.value.trim())} placeholder="0x…" aria-invalid={who !== "" && !isAddress(who)} />
+            <DemoFill labels={["alice", "bob", "carol"]} onPick={setWho} />
           </label>
           <label>
             Salary per pay run (cUSDC)

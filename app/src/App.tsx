@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { injected, useChainId, useConnect, useConnection, useDisconnect, useSwitchChain } from "wagmi";
-import { NETS } from "./chain.ts";
+import { injected, useChainId, useConfig, useConnect, useConnection, useDisconnect, useSwitchChain } from "wagmi";
+import { readContracts } from "wagmi/actions";
+import { NETS, hushrollAbi } from "./chain.ts";
 import { Explorer, LogProvider, short, useKit, useLog } from "./kit.tsx";
 import { Employer } from "./views/Employer.tsx";
 import { Employee } from "./views/Employee.tsx";
 import { Auditor } from "./views/Auditor.tsx";
 import { Verify } from "./views/Verify.tsx";
+import { DemoRole, TryDemo } from "./views/shared.tsx";
 
 const TABS = [
   { key: "employer", label: "Employer", blurb: "Create a company, add encrypted salaries, pay everyone in one transaction." },
@@ -14,10 +16,11 @@ const TABS = [
   { key: "verify", label: "Lender", blurb: "Verify an income proof against Zama's KMS signatures. No wallet needed to look." },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
+const REPO = "https://github.com/VladimirRadev/hushroll";
 
 function readHash(): { tab: Tab; arg?: string } {
   const [tab, arg] = location.hash.replace(/^#\/?/, "").split("/");
-  return { tab: (TABS.some((t) => t.key === tab) ? tab : "employer") as Tab, arg };
+  return { tab: (TABS.some((t) => t.key === tab) ? tab : "employer") as Tab, arg: /^\d+$/.test(arg ?? "") ? arg : undefined }; // a non-numeric id would crash BigInt()
 }
 
 export function App() {
@@ -79,6 +82,7 @@ function Header() {
         </label>
         {isConnected ? (
           <>
+            <DemoRole />
             {walletChain !== chainId ? (
               <button className="warn" onClick={() => switchChain.mutate({ chainId: chainId as never })}>
                 Switch wallet network
@@ -89,9 +93,12 @@ function Header() {
             </button>
           </>
         ) : (
-          <button className="primary" onClick={() => connect.mutate({ connector: injected() })}>
-            Connect wallet
-          </button>
+          <>
+            <TryDemo />
+            <button className="ghost" onClick={() => connect.mutate({ connector: injected() })}>
+              Connect wallet
+            </button>
+          </>
         )}
       </div>
     </header>
@@ -107,7 +114,39 @@ function Hero() {
         browser and stay encrypted on-chain. The employee sees their own pay, the auditor sees company totals, and a lender can verify{" "}
         <em>"was paid at least X"</em> without ever learning the amount.
       </p>
+      <LiveStats />
     </section>
+  );
+}
+
+// Read from the contract on every page load, so the numbers cannot drift from the chain.
+function LiveStats() {
+  const config = useConfig();
+  const { net, deployed } = useKit();
+  const [s, setS] = useState<{ companies: number; runs: number; proofs: number } | null>(null);
+  useEffect(() => {
+    if (!deployed) return setS(null);
+    const at = { address: net.hushroll, abi: hushrollAbi, chainId: net.viem.id } as const;
+    (async () => {
+      const [n, p] = await readContracts(config, { allowFailure: false, contracts: [{ ...at, functionName: "companyCount" }, { ...at, functionName: "proofCount" }] } as never) as unknown as [bigint, bigint];
+      const cs = await readContracts(config, { allowFailure: false, contracts: Array.from({ length: Number(n) }, (_, i) => ({ ...at, functionName: "company", args: [BigInt(i + 1)] })) } as never) as unknown as any[];
+      setS({ companies: Number(n), runs: cs.reduce((a, c) => a + Number(c[3]), 0), proofs: Number(p) });
+    })().catch(() => setS(null));
+  }, [net.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!s) return null;
+  return (
+    <p className="live">
+      Live on {net.viem.name}: <b>{s.companies}</b> companies, <b>{s.runs}</b> payroll runs, <b>{s.proofs}</b> income proofs on{" "}
+      <Explorer net={net} addr={net.hushroll}>
+        {short(net.hushroll)}
+      </Explorer>
+      {net.key === "sepolia" ? (
+        <>
+          {" "}(<a href={`https://repo.sourcify.dev/${net.viem.id}/${net.hushroll}`} target="_blank" rel="noreferrer">verified source</a>,{" "}
+          <a href={`${REPO}/blob/feat/hushroll-contracts/docs/evidence/usage-sepolia.jsonl`} target="_blank" rel="noreferrer">evidence log</a>)
+        </>
+      ) : null}
+    </p>
   );
 }
 
@@ -203,7 +242,7 @@ function Footer() {
         </Explorer>{" "}
         (Zama's official ERC-7984 test token)
       </span>
-      <a href="https://github.com/VladimirRadev/hushroll" target="_blank" rel="noreferrer">
+      <a href={REPO} target="_blank" rel="noreferrer">
         Source on GitHub
       </a>
     </footer>
