@@ -1,0 +1,11 @@
+Hushroll evidence check on sepolia: contract 0x812088346F122D4f0FeAb560945Ea1678c832c3d, 524 log lines
+checking 287 transactions...
+scanned 183 txs for 212 distinct clear amounts
+re-decrypting as the public test accounts...
+re-trying the forbidden decryptions...
+
+companies 10, payroll runs 102, encrypted transfers 430,
+underfunded runs 1, salary changes 2, removals 2,
+income proofs 21 (true 10, false 11), forged answers rejected 21,
+forbidden decryptions refused 40/40, transactions 287, gas 784421289, cUSDC paid 2104512
+VERIFIED: all 2046 checks passed

@@ -1,0 +1,31 @@
+{
+  "name": "hushroll-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "e2e": "node --experimental-strip-types scripts/e2e.ts",
+    "usage": "node --experimental-strip-types scripts/usage.ts",
+    "verify": "node --experimental-strip-types scripts/verify.ts",
+    "deploy": "node --experimental-strip-types scripts/deploy.ts"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5.108.9",
+    "@zama-fhe/react-sdk": "4.0.0-alpha.18",
+    "@zama-fhe/sdk": "4.0.0-alpha.18",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "viem": "2.58.14",
+    "wagmi": "3.7.12"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.4"
+  }
+}

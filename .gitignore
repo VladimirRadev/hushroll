@@ -11,3 +11,6 @@ dependencies/
 
 # Misc
 .DS_Store
+
+# Forge script runs
+broadcast/
