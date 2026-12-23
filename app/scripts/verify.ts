@@ -170,7 +170,7 @@ if (!FAST) {
 
 }
 
-// 7. The forbidden reads are still forbidden today: the ACL does not list the reader, and the KMS refuses it live.
+// 7. The forbidden reads are still forbidden today: the ACL does not list the reader, and the request is refused live.
 // The test keys are public, so anyone can make an employee share their own value (ACL.allow); this check would show it.
 console.log(FAST ? "checking the ACL for the forbidden decryptions..." : "re-trying the forbidden decryptions...");
 const refusals = log.filter((x) => x.kind === "refusal");

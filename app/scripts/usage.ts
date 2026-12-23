@@ -1,6 +1,6 @@
 // Scripted usage of the LIVE Hushroll deployment: 10 companies, about 100 payroll runs, raises, a removal and
 // a new hire, an underfunded run, income proofs (true and false) verified on-chain, forged answers rejected,
-// and forbidden decryptions refused by the Zama KMS. Every step is appended to docs/evidence/usage-<net>.jsonl
+// and forbidden decryptions, refused because the ACL does not list the reader. Every step is appended to docs/evidence/usage-<net>.jsonl
 // with its tx hash, the value the script expected and the value the right role decrypted.
 // Employees, auditors and lenders are the public test accounts of src/demo.ts; employers are private keys.
 // usage: NET=sepolia EMPLOYER_KEYS=<json file: ["0x..", "0x..", "0x.."]> [ONLY=1,2] node --experimental-strip-types scripts/usage.ts
@@ -145,7 +145,7 @@ class Lane {
     return items.map((x) => BigInt(out[x.handle]));
   }
 
-  // A forbidden decryption must be refused by the KMS; anything else (a decrypted value) is a leak.
+  // A forbidden decryption must be refused (the SDK reads the ACL first); anything else (a decrypted value) is a leak.
   async refusal(who: Role, what: string, handle: Hex, contract: Hex = net.hushroll, meta: Record<string, unknown> = {}) {
     let refused = false;
     let msg = "";
@@ -284,7 +284,7 @@ async function company(lane: Lane, plan: Plan, idx: number) {
   await proof(lane, id, pick[0], (pick[0].lastPaid / (1000n * M)) * 1000n * M);
   await proof(lane, id, pick[1], (pick[1].lastPaid / (100n * M) + 1n) * 100n * M);
 
-  // Forbidden decryptions: each must be refused by the KMS.
+  // Forbidden decryptions: each must be refused.
   const [, , , , , , lastRunTotal] = await lane.read("company", [id]);
   const [, salary0] = await lane.read("employment", [id, order[0].role.addr]);
   await lane.refusal(auditor, "an employee's salary", salary0, net.hushroll, { companyId: id });

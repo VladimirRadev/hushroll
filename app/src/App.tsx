@@ -196,8 +196,8 @@ function WhoSeesWhat() {
     <section className="card">
       <h3>Who can decrypt what</h3>
       <p className="muted">
-        Enforced by Zama's on-chain ACL: every encrypted value lists the addresses allowed to decrypt it, and the KMS refuses everyone
-        else. The public sees only addresses, the number of payroll runs and their timestamps.
+        Enforced by Zama's on-chain ACL: every encrypted value lists the addresses allowed to decrypt it, and everyone else is
+        refused. The public sees only addresses, the number of payroll runs and their timestamps.
       </p>
       <div className="tablewrap">
         <table>
