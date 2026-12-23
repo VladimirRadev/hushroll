@@ -68,7 +68,7 @@ function Audit({ id }: { id: bigint }) {
       <section className="card">
         <h3>Try to read an individual salary</h3>
         <p className="muted">
-          The ACL never lists the auditor on a salary, so the KMS refuses to decrypt it. Press a button to see the refusal live.
+          The access list on the chain never names the auditor on a salary, so the request is refused. Press a button to see it live.
         </p>
         <ul className="staff">
           {staff.map((s) => (
@@ -88,7 +88,7 @@ function Audit({ id }: { id: bigint }) {
                       setProbe((p) => ({ ...p, [s]: `${fmt(v)} (you are allowed: employer or the employee)` }));
                     } catch (e) {
                       const msg = errText(e);
-                      setProbe((p) => ({ ...p, [s]: /not entitled/i.test(msg) ? "Refused by the Zama KMS: this account is not entitled to decrypt it" : `Refused: ${msg.slice(0, 90)}` }));
+                      setProbe((p) => ({ ...p, [s]: /not entitled/i.test(msg) ? "Refused: the access list on the chain does not name this account" : `Refused: ${msg.slice(0, 90)}` }));
                     }
                   }}
                 />

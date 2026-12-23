@@ -21,7 +21,7 @@ The page then signs inside the browser with public test accounts, and a selector
 | Account | What to do | What you see |
 |---|---|---|
 | Alice, employee | Employee tab, **Decrypt my numbers** | Her salary at "Northwind Robotics" (company #8): 5,200 cUSDC per run, 62,400 paid over 12 runs |
-| Auditor | Auditor tab, **Decrypt**, then **Decrypt salary** | Northwind's totals (152,100 paid, 12,800 in the last run), and the Zama KMS refusing each salary |
+| Auditor | Auditor tab, **Decrypt**, then **Decrypt salary** | Northwind's totals (152,100 paid, 12,800 in the last run), and each salary refused, because the access list on the chain does not name the auditor |
 | Lender | Lender tab, **Open a sample proof** | Alice's proof #8, "last payment at least 5,000 cUSDC": true, verified on-chain |
 | Demo employer | Employer tab, top to bottom | Mint test cUSDC, create a company, add Alice and Bob with one click each, run payroll, decrypt the totals |
 
@@ -46,13 +46,13 @@ It also adds something a bank transfer cannot do: **a verifiable income proof th
 | Add staff | Employer | The browser encrypts the salary with Zama's public key and attaches a zero-knowledge input proof. Then `addEmployee(id, employee, externalEuint64, proof)` runs. |
 | Pay | Employer | `runPayroll(id)` moves each encrypted salary straight from the employer to each employee in **one transaction**, then updates the encrypted totals. |
 | Read own pay | Employee | Signs an EIP-712 permit. The Zama KMS re-encrypts the salary, the paid total and the balance for that browser only. |
-| Audit | Auditor | Decrypts the total paid and the last-run total. If the auditor asks for a salary, the KMS refuses it (the page shows this live). |
+| Audit | Auditor | Decrypts the total paid and the last-run total. If the auditor asks for a salary, the request is refused, because the access list on the chain does not name the auditor (the page shows this live). |
 | Prove income | Employee | `requestIncomeProof(id, X)` computes `FHE.ge(lastPaid, X)`, where `lastPaid` is the amount the token returned as really transferred in the latest run, and marks **only that encrypted bit** as publicly decryptable. |
 | Verify | Lender, anyone | Fetches the decryption and the KMS signatures from the relayer, then calls `verifyIncomeProof`, which runs `FHE.checkSignatures` on-chain. The yes/no answer is now stored on-chain and can be read by any contract. |
 
 | Employee | Auditor | Lender |
 |---|---|---|
-| ![Employee view](docs/img/employee.png) | ![Auditor view with KMS refusals](docs/img/auditor.png) | ![Verified income proof](docs/img/verify.png) |
+| ![Employee view](docs/img/employee.png) | ![Auditor view with refused salaries](docs/img/auditor.png) | ![Verified income proof](docs/img/verify.png) |
 
 ## Evidence you can check yourself, with no key
 
@@ -70,7 +70,7 @@ It checks, for every logged step:
 3. no clear salary, payment or total appears anywhere in the calldata, event data or topics of the 183 Hushroll calls that carry pay data (company, staff, payroll and proof verification; token funding and the proof threshold are public by design and not scanned);
 4. each income proof is stored on-chain with the expected yes/no answer for the logged employee, company and threshold; the Zama relayer returns the same answer, and the KMS verifier contract accepts its threshold signatures for that answer and rejects them for the opposite bit (the check `FHE.checkSignatures` makes inside `verifyIncomeProof`);
 5. the employees re-decrypt all 430 transfers; each run's transfers add up to the run total the auditor saw, and only the underfunded run has an unpaid person; each employee re-decrypts their salary and paid total, and each auditor the company's total paid and last run total, all equal to the log;
-6. for each forbidden decryption (auditor reads a salary, colleague reads a salary, auditor reads a transfer, lender reads a total) the ACL does not list the reader, and the KMS refuses it again, live.
+6. for each forbidden decryption (auditor reads a salary, colleague reads a salary, auditor reads a transfer, lender reads a total) the ACL does not list the reader, and the request is refused again, live. The Zama SDK reads that list on the chain first and stops there.
 
 Output of the last run, 21 Dec 2026 15:49 Sofia time ([`docs/evidence/verify-sepolia.log`](docs/evidence/verify-sepolia.log)):
 
@@ -175,12 +175,12 @@ Live evidence on Sepolia:
   - create company [`0x4c795755…`](https://sepolia.etherscan.io/tx/0x4c795755efb23a3754fedbd2173cac77f0abd3d23144b77e0bdf9b22e2a1698c);
   - payroll for 2 staff, 4.52M gas: [`0x94dec0a4…`](https://sepolia.etherscan.io/tx/0x94dec0a43c9f768b7c3e345a96b121aee0da3b53ddc39ebf8ff785fee66846d2);
   - income proof "last payment ≥ 4,000" [`0x5b404f36…`](https://sepolia.etherscan.io/tx/0x5b404f36cd5f2b475c611486d1a47485ae6827362efc011d3b2a536c515ae273), verified on-chain in [`0x39ed1d11…`](https://sepolia.etherscan.io/tx/0x39ed1d11db263106570f17b10d266042aa235c5e9a48ed75146b22f4d1187d48);
-  - the auditor decrypted the total 7,300 and the KMS refused it Alice's salary.
+  - the auditor decrypted the total 7,300; Alice's salary was refused, because the ACL does not name the auditor.
 - **A full 9-person payroll in one transaction**: [`0xb7274d4c…`](https://sepolia.etherscan.io/tx/0xb7274d4c0267ff3e3b9ff550c747dabeda5d817eb8204c450fd398ff7559ddbc), 16,004,594 gas used (the node estimated 16.13M), under the 16,777,216 cap.
 
 ## Limits and mainnet readiness
 
-- **2 to 9 employees per company per payroll run.** Measured on Sepolia (`app/scripts/gas-curve.ts`), `runPayroll` costs 1.06M gas plus 1.67M gas per employee. Ten employees cost 17.81M gas, which is above the 16,777,216-gas per-transaction cap of EIP-7825, so `MAX_EMPLOYEES = 9`. The minimum of 2 keeps a run total from being one listed person's pay. The FHE cost is 0.92M HCU and 0.24M HCU depth per employee, well under Zama's per-transaction caps of 20M and 5M. A larger company would split its payroll into batches; that change is one loop bound and an index.
+- **2 to 9 employees per company per payroll run.** Measured on Sepolia (`app/scripts/gas-curve.ts`), `runPayroll` costs 1.06M gas plus 1.67M gas per employee. The deployed contract allows at most 9 (`MAX_EMPLOYEES = 9`). We chose 9 on 20 December, because the node estimated 17.81M gas for ten people and we took the 16,777,216-gas limit of EIP-7825 as the ceiling. That reason does not hold: on 23 December Sepolia mined payroll transactions above that limit (up to 22.6M gas for 16 people, on a test version of the contract with a higher limit). The minimum of 2 keeps a run total from being one listed person's pay. The FHE cost is 0.92M HCU and 0.24M HCU depth per employee, well under Zama's per-transaction caps of 20M and 5M. A larger company would split its payroll into batches; that change is one loop bound and an index.
 - **Gas.** On Sepolia, measured over the usage run, `addEmployee` costs 0.93M to 1.02M gas (46 calls), `requestIncomeProof` 0.68M and `verifyIncomeProof` 0.38M (21 calls each). A company's first run costs more, because it creates the encrypted totals: in the usage run 2 people cost 4.51M gas the first time and 3.59M after that, and 9 people 16.14M and 13.06M.
 - **For mainnet:** swap `cUSDCMock` for a production ERC-7984 token, put the employer role behind a multisig, and keep the same contract. No admin key, no upgrade proxy, no fee: there is nothing to rug.
 - **Not built (on purpose):** streaming or vesting, tax withholding, multi-currency payroll.
